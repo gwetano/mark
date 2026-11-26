@@ -500,18 +500,18 @@
 
             <!-- VERTICAL FLOATING ACTIONS (NO BACKGROUND, ORDERED: PLAY, SETTINGS, FIT) -->
             <div class="concept-map-floating-actions">
-              <button type="button" id="btn-graph-animate" class="concept-map-tool-btn" data-i18n-title="concept_map_animate" title="Animazione dinamica">
+              <button type="button" id="btn-graph-animate" class="concept-map-tool-btn" data-i18n-title="concept_map_animate" title="Dynamic idle motion">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
                   <polygon points="6 4 20 12 6 20"/>
                 </svg>
               </button>
-              <button type="button" id="btn-graph-physics-toggle" class="concept-map-tool-btn" data-i18n-title="concept_map_physics" title="Fisica">
+              <button type="button" id="btn-graph-physics-toggle" class="concept-map-tool-btn" data-i18n-title="concept_map_physics" title="Physics">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <circle cx="12" cy="12" r="3"/>
                   <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>
                 </svg>
               </button>
-              <button type="button" id="btn-graph-fit" class="concept-map-tool-btn" data-i18n-title="concept_map_fit" title="Centra">
+              <button type="button" id="btn-graph-fit" class="concept-map-tool-btn" data-i18n-title="concept_map_fit" title="Center view">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>
                 </svg>
@@ -525,14 +525,14 @@
                   <span class="physics-header-title" data-i18n="concept_map_physics">Impostazioni Grafo</span>
                 </div>
                 <div class="physics-header-actions">
-                  <button type="button" id="btn-reset-physics-defaults" class="physics-header-reset-btn" data-i18n-title="concept_map_physics_reset" title="Ripristina valori predefiniti">
+                  <button type="button" id="btn-reset-physics-defaults" class="physics-header-reset-btn" data-i18n-title="concept_map_physics_reset" title="Reset physics">
                     <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                       <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
                       <path d="M3 3v5h5"/>
                     </svg>
                     <span data-i18n="concept_map_physics_reset">Ripristina</span>
                   </button>
-                  <button type="button" id="btn-close-physics-panel" class="physics-close-btn">&times;</button>
+                  <button type="button" id="btn-close-physics-panel" class="physics-close-btn" data-i18n-title="win_close" title="Close">&times;</button>
                 </div>
               </div>
 
@@ -541,7 +541,7 @@
                 <div class="physics-section-title" data-i18n="concept_map_section_connections">Filtri</div>
                 <div class="physics-tile-matrix">
                   <!-- TILE 1: Tag -->
-                  <div class="physics-tile-block active" id="tile-check-link-tags" role="button" tabindex="0" title="Collega note con tag comuni">
+                  <div class="physics-tile-block active" id="tile-check-link-tags" role="button" tabindex="0" data-i18n-title="concept_map_link_tags" title="Link by tags">
                     <input type="checkbox" id="physics-check-link-tags" checked class="hidden-tile-check" />
                     <div class="tile-icon">
                       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -553,7 +553,7 @@
                   </div>
 
                   <!-- TILE 2: Headings -->
-                  <div class="physics-tile-block" id="tile-check-link-headings" role="button" tabindex="0" title="Collega note con titoli comuni (H1, H2)">
+                  <div class="physics-tile-block" id="tile-check-link-headings" role="button" tabindex="0" data-i18n-title="concept_map_link_headings" title="Link by headings (H1, H2)">
                     <input type="checkbox" id="physics-check-link-headings" class="hidden-tile-check" />
                     <div class="tile-icon">
                       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -567,7 +567,7 @@
                   </div>
 
                   <!-- TILE 3: Labels -->
-                  <div class="physics-tile-block active" id="tile-check-labels" role="button" tabindex="0" title="Mostra sempre le etichette dei nodi">
+                  <div class="physics-tile-block active" id="tile-check-labels" role="button" tabindex="0" data-i18n-title="concept_map_physics_labels" title="Always show labels">
                     <input type="checkbox" id="physics-check-labels" checked class="hidden-tile-check" />
                     <div class="tile-icon">
                       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -578,7 +578,7 @@
                   </div>
 
                   <!-- TILE 4: Orphans -->
-                  <div class="physics-tile-block" id="tile-check-hide-orphans" role="button" tabindex="0" title="Nascondi nodi senza collegamenti">
+                  <div class="physics-tile-block" id="tile-check-hide-orphans" role="button" tabindex="0" data-i18n-title="concept_map_physics_hide_orphans" title="Hide orphan nodes">
                     <input type="checkbox" id="physics-check-hide-orphans" class="hidden-tile-check" />
                     <div class="tile-icon">
                       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -594,7 +594,7 @@
                 <div class="physics-section-title" data-i18n="concept_map_section_appearance">Aspetto</div>
                 <div class="physics-sliders-group">
                   <!-- Dimensione nodi -->
-                  <div class="ios-slider-card" id="card-slider-node-size" title="Doppio clic per ripristinare">
+                  <div class="ios-slider-card" id="card-slider-node-size" data-i18n-title="concept_map_slider_reset_hint" title="Double-click to reset">
                     <div class="ios-slider-fill" id="fill-node-size">
                       <div class="ios-slider-fill-content">
                         <span class="ios-slider-label" data-i18n="concept_map_physics_node_size">Dimensione nodi</span>
@@ -609,7 +609,7 @@
                   </div>
 
                   <!-- Spessore linee -->
-                  <div class="ios-slider-card" id="card-slider-link-width" title="Doppio clic per ripristinare">
+                  <div class="ios-slider-card" id="card-slider-link-width" data-i18n-title="concept_map_slider_reset_hint" title="Double-click to reset">
                     <div class="ios-slider-fill" id="fill-link-width">
                       <div class="ios-slider-fill-content">
                         <span class="ios-slider-label" data-i18n="concept_map_physics_link_width">Spessore collegamenti</span>
@@ -628,7 +628,7 @@
                 <div class="physics-section-title" data-i18n="concept_map_physics">Fisica</div>
                 <div class="physics-sliders-group">
                   <!-- Repulsione -->
-                  <div class="ios-slider-card" id="card-slider-repulsion" title="Doppio clic per ripristinare">
+                  <div class="ios-slider-card" id="card-slider-repulsion" data-i18n-title="concept_map_slider_reset_hint" title="Double-click to reset">
                     <div class="ios-slider-fill" id="fill-repulsion">
                       <div class="ios-slider-fill-content">
                         <span class="ios-slider-label" data-i18n="concept_map_physics_repulsion">Repulsione</span>
@@ -643,7 +643,7 @@
                   </div>
 
                   <!-- Distanza nodi -->
-                  <div class="ios-slider-card" id="card-slider-distance" title="Doppio clic per ripristinare">
+                  <div class="ios-slider-card" id="card-slider-distance" data-i18n-title="concept_map_slider_reset_hint" title="Double-click to reset">
                     <div class="ios-slider-fill" id="fill-distance">
                       <div class="ios-slider-fill-content">
                         <span class="ios-slider-label" data-i18n="concept_map_physics_distance">Distanza nodi</span>
@@ -658,7 +658,7 @@
                   </div>
 
                   <!-- Gravità centro -->
-                  <div class="ios-slider-card" id="card-slider-gravity" title="Doppio clic per ripristinare">
+                  <div class="ios-slider-card" id="card-slider-gravity" data-i18n-title="concept_map_slider_reset_hint" title="Double-click to reset">
                     <div class="ios-slider-fill" id="fill-gravity">
                       <div class="ios-slider-fill-content">
                         <span class="ios-slider-label" data-i18n="concept_map_physics_gravity">Gravità centro</span>
@@ -673,7 +673,7 @@
                   </div>
 
                   <!-- Inerzia / Attrito -->
-                  <div class="ios-slider-card" id="card-slider-friction" title="Doppio clic per ripristinare">
+                  <div class="ios-slider-card" id="card-slider-friction" data-i18n-title="concept_map_slider_reset_hint" title="Double-click to reset">
                     <div class="ios-slider-fill" id="fill-friction">
                       <div class="ios-slider-fill-content">
                         <span class="ios-slider-label" data-i18n="concept_map_physics_friction">Inerzia / Attrito</span>

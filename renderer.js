@@ -7385,6 +7385,10 @@ window.addEventListener("DOMContentLoaded", () => {
     if (preview) {
       preview.classList.toggle('align-left', finalAlign === 'left');
     }
+    const ve = document.getElementById('visual-editor');
+    if (ve) {
+      ve.classList.toggle('align-left', finalAlign === 'left');
+    }
     if (previewAlignBtnJustify && previewAlignBtnLeft) {
       previewAlignBtnJustify.classList.toggle('active', finalAlign === 'justify');
       previewAlignBtnLeft.classList.toggle('active', finalAlign === 'left');
@@ -12636,6 +12640,9 @@ window.addEventListener("DOMContentLoaded", () => {
       isVisualModeActive = true;
       containerEl.className = "visual-mode";
       if (veContainer) veContainer.classList.remove("hidden");
+      if (ve) {
+        ve.classList.toggle('align-left', (localStorage.getItem('mark.previewTextAlign') || 'justify') === 'left');
+      }
 
       syncVisualModeFromEditor();
       initVisualHistory();
