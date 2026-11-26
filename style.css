@@ -4223,11 +4223,12 @@ body.dark .ve-code-preview pre {
   background-color: #f6f8fa;
   border: 1px solid var(--explorer-border, #d0d7de);
   border-radius: 6px;
-  padding: 12px 14px;
+  padding: 14px 40px 14px 14px;
   margin: 0 !important;
   font-family: var(--code-font-family, monospace);
-  font-size: var(--editor-font-size, 16px);
+  font-size: 85%;
   line-height: 1.45;
+  box-sizing: border-box;
 }
 
 body.dark .ve-code-editor {
@@ -4237,12 +4238,13 @@ body.dark .ve-code-editor {
 
 .ve-line.ve-code-fence {
   opacity: 0.5;
-  font-size: 0.9em;
+  font-size: inherit;
   font-family: var(--code-font-family, monospace);
 }
 
 .ve-line.ve-code-line {
   font-family: var(--code-font-family, monospace);
+  font-size: inherit;
 }
 
 /* ====== VE-BLOCK WHITE-SPACE RESET (previene newlines fantasma da pre-wrap) ====== */
@@ -4294,6 +4296,7 @@ table.ve-table,
   font-size: var(--editor-font-size, 16px);
   cursor: pointer;
   white-space: normal !important;
+  font-family: var(--font-family) !important;
 }
 
 body.dark .ve-table-preview table,
@@ -4310,6 +4313,7 @@ table.ve-table td {
   border: 1px solid #d0d7de;
   padding: 8px 12px;
   text-align: left;
+  font-family: var(--font-family) !important;
 }
 
 body.dark .ve-table-preview th,
@@ -4330,11 +4334,18 @@ body.dark table.ve-table tr:hover {
 }
 
 .ve-table-editor {
-  background-color: rgba(127, 127, 127, 0.05);
-  border: 1px dashed var(--explorer-border, #ccc);
+  background-color: transparent;
+  border: none !important;
   border-radius: 4px;
-  padding: 10px 14px;
-  font-family: var(--code-font-family, monospace);
+  padding: 8px 0;
+  font-family: var(--font-family) !important;
+  font-size: var(--editor-font-size, 16px);
+}
+
+.ve-line.ve-table-line {
+  font-family: var(--font-family) !important;
+  font-size: var(--editor-font-size, 16px);
+  line-height: 1.6;
 }
 
 /* ====== KATEX MATH DISPLAY (Stile identico a #preview) ====== */

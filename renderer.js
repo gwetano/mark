@@ -13434,16 +13434,60 @@ window.addEventListener("DOMContentLoaded", () => {
         if (insideBlock && insideBlock.classList.contains('ve-active')) {
           const blockType = insideBlock.getAttribute('data-ve-block');
           const rawText = getLineRawText(lineEl);
+
+          // Gestione Enter dentro editor tabella: crea riga automatica con cursore nella prima colonna
+          if (blockType === 'table') {
+            const tableLines = Array.from(insideBlock.querySelectorAll('.ve-table-line, .ve-line'));
+            const lineIdx = tableLines.indexOf(lineEl);
+            const isRowEmpty = rawText.replace(/[|\s]/g, '') === '';
+
+            // Se l'utente preme Invio su una riga vuota di dati (almeno dopo le prime 2 righe), esce dalla tabella
+            if (isRowEmpty && lineIdx >= 2) {
+              e.preventDefault();
+              lineEl.remove();
+              deactivateBlockEditor(insideBlock);
+              let newLineEl = insideBlock.nextElementSibling;
+              if (!newLineEl || !newLineEl.classList.contains('ve-line')) {
+                newLineEl = document.createElement('div');
+                newLineEl.className = 've-line';
+                newLineEl.setAttribute('data-ve-line', 'true');
+                newLineEl.innerHTML = '<br>';
+                insideBlock.after(newLineEl);
+              }
+              lastActiveLineEl = newLineEl;
+              setCaretOffsetInLine(newLineEl, 0);
+              newLineEl.scrollIntoView({ behavior: 'auto', block: 'nearest' });
+              syncVisualModeToEditor();
+              saveVisualSnapshotImmediate();
+              return;
+            }
+
+            // Altrimenti, crea una nuova riga sotto e posiziona il cursore nella prima cella
+            e.preventDefault();
+            const headerText = tableLines[0] ? getLineRawText(tableLines[0]) : rawText;
+            const cols = headerText.trim().replace(/^\|/, '').replace(/\|$/, '').split('|');
+            const colCount = Math.max(1, cols.length);
+            const newRowText = '| ' + Array(colCount).fill(' ').join(' | ') + ' |';
+
+            const newRowEl = document.createElement('div');
+            newRowEl.className = 've-line ve-table-line';
+            newRowEl.setAttribute('data-ve-line', 'true');
+            newRowEl.textContent = newRowText;
+            lineEl.after(newRowEl);
+
+            setCaretOffsetInLine(newRowEl, 2);
+            newRowEl.scrollIntoView({ behavior: 'auto', block: 'nearest' });
+            syncVisualModeToEditor();
+            saveVisualSnapshotImmediate();
+            return;
+          }
+
           const isClosingFence = (blockType === 'code' && rawText.trim().match(/^(```|~~~)/)) ||
                                  (blockType === 'math' && rawText.trim() === '$$');
-          const isTableEmptyRow = (blockType === 'table' && rawText.replace(/\|/g, '').trim() === '');
           const isLastLine = !lineEl.nextElementSibling || lineEl.nextElementSibling.classList.contains('ve-math-live');
 
-          if ((isClosingFence && isLastLine) || isTableEmptyRow) {
+          if (isClosingFence && isLastLine) {
             e.preventDefault();
-            if (isTableEmptyRow && insideBlock.querySelectorAll('.ve-line').length > 2) {
-              lineEl.remove();
-            }
             deactivateBlockEditor(insideBlock);
             let newLineEl = insideBlock.nextElementSibling;
             if (!newLineEl || !newLineEl.classList.contains('ve-line')) {
@@ -13543,6 +13587,37 @@ window.addEventListener("DOMContentLoaded", () => {
         const rawText = getLineRawText(lineEl);
         const beforeCaret = rawText.slice(0, caretOffset);
         const afterCaret = rawText.slice(caretOffset);
+
+        // Check if completing a table definition (Header row + Separator row |-|-|)
+        const prevLineEl = lineEl.previousElementSibling;
+        if (prevLineEl && prevLineEl.classList.contains('ve-line')) {
+          const prevText = getLineRawText(prevLineEl).trim();
+          const currText = rawText.trim();
+          if (prevText.startsWith('|') && prevText.endsWith('|') && prevText.length > 2 &&
+              currText.startsWith('|') && /^\|?(\s*:?-+:?\s*\|?)+$/.test(currText)) {
+            const cols = prevText.replace(/^\|/, '').replace(/\|$/, '').split('|');
+            const colCount = Math.max(1, cols.length);
+            const newRowText = '| ' + Array(colCount).fill(' ').join(' | ') + ' |';
+
+            const tableBlock = createTableBlockElement({
+              type: 'table',
+              raw: [prevText, currText, newRowText].join('\n'),
+              lines: [prevText, currText, newRowText]
+            });
+            prevLineEl.replaceWith(tableBlock);
+            lineEl.remove();
+
+            activateBlockEditor(tableBlock);
+            const allTableLines = tableBlock.querySelectorAll('.ve-table-line');
+            if (allTableLines.length >= 3) {
+              setCaretOffsetInLine(allTableLines[2], 2);
+              allTableLines[2].scrollIntoView({ behavior: 'auto', block: 'nearest' });
+            }
+            syncVisualModeToEditor();
+            saveVisualSnapshotImmediate();
+            return;
+          }
+        }
 
         // Check if closing a code block or math block on this line
         const isClosingCode = beforeCaret.trim().match(/^(```|~~~)/);
@@ -14009,6 +14084,109 @@ window.addEventListener("DOMContentLoaded", () => {
         if (!lineEl) return;
         const caretOffset = getCaretOffsetInLine(lineEl);
         const rawText = getLineRawText(lineEl);
+
+        // Navigazione celle tabella con Tab / Shift+Tab
+        const insideTable = lineEl.closest('.ve-table-block') || lineEl.classList.contains('ve-table-line') || (rawText.trim().startsWith('|') && rawText.trim().endsWith('|'));
+        if (insideTable) {
+          e.stopPropagation();
+          const pipes = [];
+          for (let p = 0; p < rawText.length; p++) {
+            if (rawText[p] === '|') pipes.push(p);
+          }
+
+          if (pipes.length >= 2) {
+            const cells = [];
+            for (let c = 0; c < pipes.length - 1; c++) {
+              const pStart = pipes[c];
+              const pEnd = pipes[c + 1];
+              let cStart = pStart + 1;
+              if (cStart < pEnd && rawText[cStart] === ' ') cStart++;
+              let cEnd = pEnd;
+              if (cEnd > cStart && rawText[cEnd - 1] === ' ') cEnd--;
+              cells.push({
+                index: c,
+                pipeStart: pStart,
+                pipeEnd: pEnd,
+                contentStart: cStart,
+                contentEnd: Math.max(cStart, cEnd)
+              });
+            }
+
+            let activeCellIdx = 0;
+            for (let c = 0; c < cells.length; c++) {
+              if (caretOffset >= cells[c].pipeStart && caretOffset <= cells[c].pipeEnd) {
+                activeCellIdx = c;
+                break;
+              }
+            }
+            if (caretOffset > cells[cells.length - 1].pipeEnd) {
+              activeCellIdx = cells.length - 1;
+            }
+
+            if (!e.shiftKey) {
+              if (activeCellIdx < cells.length - 1) {
+                const nextCell = cells[activeCellIdx + 1];
+                setSelectionRangeInLine(lineEl, nextCell.contentStart, nextCell.contentEnd);
+              } else {
+                // Ultima cella della riga: passa alla prima cella della riga successiva o creane una nuova
+                const nextLineEl = lineEl.nextElementSibling;
+                if (nextLineEl && (nextLineEl.classList.contains('ve-table-line') || getLineRawText(nextLineEl).trim().startsWith('|'))) {
+                  const nextRaw = getLineRawText(nextLineEl);
+                  const nextPipes = [];
+                  for (let np = 0; np < nextRaw.length; np++) {
+                    if (nextRaw[np] === '|') nextPipes.push(np);
+                  }
+                  if (nextPipes.length >= 2) {
+                    let nextCStart = nextPipes[0] + 1;
+                    if (nextCStart < nextPipes[1] && nextRaw[nextCStart] === ' ') nextCStart++;
+                    let nextCEnd = nextPipes[1];
+                    if (nextCEnd > nextCStart && nextRaw[nextCEnd - 1] === ' ') nextCEnd--;
+                    setSelectionRangeInLine(nextLineEl, nextCStart, Math.max(nextCStart, nextCEnd));
+                  } else {
+                    setCaretOffsetInLine(nextLineEl, 2);
+                  }
+                } else {
+                  // Nuova riga con lo stesso numero di colonne
+                  const colCount = cells.length;
+                  const newRowText = '| ' + Array(colCount).fill(' ').join(' | ') + ' |';
+                  const newRowEl = document.createElement('div');
+                  newRowEl.className = lineEl.className;
+                  newRowEl.setAttribute('data-ve-line', 'true');
+                  newRowEl.textContent = newRowText;
+                  lineEl.after(newRowEl);
+                  setCaretOffsetInLine(newRowEl, 2);
+                  syncVisualModeToEditor();
+                  saveVisualSnapshotImmediate();
+                }
+              }
+            } else {
+              // Shift+Tab -> Cella precedente
+              if (activeCellIdx > 0) {
+                const prevCell = cells[activeCellIdx - 1];
+                setSelectionRangeInLine(lineEl, prevCell.contentStart, prevCell.contentEnd);
+              } else {
+                const prevLineEl = lineEl.previousElementSibling;
+                if (prevLineEl && (prevLineEl.classList.contains('ve-table-line') || getLineRawText(prevLineEl).trim().startsWith('|'))) {
+                  const prevRaw = getLineRawText(prevLineEl);
+                  const prevPipes = [];
+                  for (let pp = 0; pp < prevRaw.length; pp++) {
+                    if (prevRaw[pp] === '|') prevPipes.push(pp);
+                  }
+                  if (prevPipes.length >= 2) {
+                    const lastP1 = prevPipes[prevPipes.length - 2];
+                    const lastP2 = prevPipes[prevPipes.length - 1];
+                    let prevCStart = lastP1 + 1;
+                    if (prevCStart < lastP2 && prevRaw[prevCStart] === ' ') prevCStart++;
+                    let prevCEnd = lastP2;
+                    if (prevCEnd > prevCStart && prevRaw[prevCEnd - 1] === ' ') prevCEnd--;
+                    setSelectionRangeInLine(prevLineEl, prevCStart, Math.max(prevCStart, prevCEnd));
+                  }
+                }
+              }
+            }
+            return;
+          }
+        }
 
         // Se il cursore si trova proprio prima di un carattere di chiusura (e non stiamo usando Shift+Tab), avanza oltre
         if (!e.shiftKey && sel.isCollapsed && caretOffset < rawText.length && veClosingChars.includes(rawText.charAt(caretOffset))) {
