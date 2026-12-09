@@ -671,20 +671,92 @@ function toggleSearchPanel(show = true) {
   if (!container) return;
   if (show) {
     container.classList.remove("hidden");
-    input && input.focus();
+    if (input) { input.focus(); input.select(); }
     if (input && input.value) performSearch();
   } else {
     container.classList.add("hidden");
     clearSearchHighlights();
-    // Return focus to editor
-    const editor = document.getElementById("editor");
-    editor && editor.focus();
+    // Return focus to the active editor
+    if (isVisualSearchMode()) {
+      const ve = document.getElementById("visual-editor");
+      ve && ve.focus({ preventScroll: true });
+    } else {
+      const editor = document.getElementById("editor");
+      editor && editor.focus();
+    }
   }
 }
 
 
 let previewSearchMatches = [];
 let isPreviewSearchMode = false;
+let visualSearchMatches = [];
+let isVisualSearchActive = false;
+
+function isVisualSearchMode() {
+  const container = document.getElementById("container");
+  return !!(container && container.classList.contains("visual-mode"));
+}
+
+function getSearchTotal() {
+  if (isVisualSearchActive) return visualSearchMatches.length;
+  return isPreviewSearchMode ? previewSearchMatches.length : searchMatches.length;
+}
+
+// Evidenziazione in visual mode tramite CSS Custom Highlight API: non tocca il DOM
+// contenteditable, quindi non sporca il markdown sincronizzato.
+function clearVisualSearchHighlights() {
+  visualSearchMatches = [];
+  if (typeof CSS !== 'undefined' && CSS.highlights) {
+    CSS.highlights.delete('mark-search');
+    CSS.highlights.delete('mark-search-active');
+  }
+}
+
+function collectVisualSearchMatches(root, query) {
+  const matches = [];
+  const needle = query.toLowerCase();
+  if (!needle) return matches;
+  const visibilityCache = new Map();
+  const isVisible = (el) => {
+    if (visibilityCache.has(el)) return visibilityCache.get(el);
+    let v = true;
+    if (el.closest('.katex-mathml, script, style')) v = false;
+    else if (typeof el.checkVisibility === 'function') v = el.checkVisibility();
+    visibilityCache.set(el, v);
+    return v;
+  };
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      if (!node.data) return NodeFilter.FILTER_REJECT;
+      const parent = node.parentElement;
+      if (!parent || !isVisible(parent)) return NodeFilter.FILTER_REJECT;
+      return NodeFilter.FILTER_ACCEPT;
+    }
+  });
+  let node;
+  while ((node = walker.nextNode())) {
+    const hay = node.data.toLowerCase();
+    let idx = hay.indexOf(needle);
+    while (idx !== -1) {
+      const range = document.createRange();
+      range.setStart(node, idx);
+      range.setEnd(node, idx + needle.length);
+      matches.push(range);
+      idx = hay.indexOf(needle, idx + needle.length);
+    }
+  }
+  return matches;
+}
+
+function paintVisualSearchHighlights() {
+  if (typeof CSS === 'undefined' || !CSS.highlights || typeof Highlight === 'undefined') return;
+  const active = visualSearchMatches[currentMatchIndex];
+  const others = visualSearchMatches.filter((_, i) => i !== currentMatchIndex);
+  CSS.highlights.set('mark-search', new Highlight(...others));
+  if (active) CSS.highlights.set('mark-search-active', new Highlight(active));
+  else CSS.highlights.delete('mark-search-active');
+}
 
 function highlightDOMNode(node, regex) {
   if (node.nodeType === 3) {
@@ -743,6 +815,7 @@ function updateEditorOverlay() {
 function clearSearchHighlights() {
   searchMatches = [];
   previewSearchMatches = [];
+  clearVisualSearchHighlights();
   currentMatchIndex = -1;
   updateSearchResultsCounter();
   
@@ -767,15 +840,33 @@ function performSearch(jumpToFirst = true) {
   
   if (!input) return;
   const query = input.value;
+  const savedMatchIndex = currentMatchIndex;
   clearSearchHighlights();
+  currentMatchIndex = savedMatchIndex;
   
-  if (!query) return;
+  if (!query) { currentMatchIndex = -1; updateSearchResultsCounter(); return; }
 
-  isPreviewSearchMode = (container && container.className === "solo-preview") || (typeof isReadingMode !== 'undefined' && isReadingMode);
+  isVisualSearchActive = isVisualSearchMode();
+  isPreviewSearchMode = !isVisualSearchActive && ((container && container.className === "solo-preview") || (typeof isReadingMode !== 'undefined' && isReadingMode));
 
   const regex = new RegExp(escapeRegExp(query), 'gi');
 
-  if (isPreviewSearchMode) {
+  if (isVisualSearchActive) {
+    const ve = document.getElementById('visual-editor');
+    const prevIndex = currentMatchIndex;
+    if (ve) visualSearchMatches = collectVisualSearchMatches(ve, query);
+    if (visualSearchMatches.length > 0) {
+      if (jumpToFirst) {
+        currentMatchIndex = 0;
+        scrollToMatch(0);
+      } else {
+        currentMatchIndex = Math.min(Math.max(prevIndex, 0), visualSearchMatches.length - 1);
+        paintVisualSearchHighlights();
+      }
+    } else {
+      currentMatchIndex = -1;
+    }
+  } else if (isPreviewSearchMode) {
     const preview = document.getElementById('preview');
     if (preview) {
       highlightDOMNode(preview, regex);
@@ -814,7 +905,14 @@ function scrollToMatch(index) {
   const input = document.getElementById("search-input");
   const wasFocused = document.activeElement === input;
   
-  if (isPreviewSearchMode) {
+  if (isVisualSearchActive) {
+    if (index < 0 || index >= visualSearchMatches.length) return;
+    currentMatchIndex = index;
+    paintVisualSearchHighlights();
+    const range = visualSearchMatches[index];
+    const target = range.startContainer.parentElement;
+    if (target) target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  } else if (isPreviewSearchMode) {
     if (index < 0 || index >= previewSearchMatches.length) return;
     previewSearchMatches.forEach(m => m.classList.remove('active'));
     const mark = previewSearchMatches[index];
@@ -844,7 +942,7 @@ function scrollToMatch(index) {
 }
 
 function goToPreviousMatch() {
-  const total = isPreviewSearchMode ? previewSearchMatches.length : searchMatches.length;
+  const total = getSearchTotal();
   if (total === 0) return;
   currentMatchIndex--;
   if (currentMatchIndex < 0) currentMatchIndex = total - 1;
@@ -853,7 +951,7 @@ function goToPreviousMatch() {
 }
 
 function goToNextMatch() {
-  const total = isPreviewSearchMode ? previewSearchMatches.length : searchMatches.length;
+  const total = getSearchTotal();
   if (total === 0) return;
   currentMatchIndex++;
   if (currentMatchIndex >= total) currentMatchIndex = 0;
@@ -864,12 +962,22 @@ function goToNextMatch() {
 function updateSearchResultsCounter() {
   const el = document.getElementById("search-results");
   if (!el) return;
-  const total = isPreviewSearchMode ? previewSearchMatches.length : searchMatches.length;
+  const total = getSearchTotal();
   if (total === 0) {
     el.textContent = "0/0";
   } else {
     el.textContent = `${currentMatchIndex + 1}/${total}`;
   }
+  const sc = document.getElementById("search-container");
+  const input = document.getElementById("search-input");
+  if (sc) sc.classList.toggle("no-results", total === 0 && !!(input && input.value));
+}
+
+// Auto-chiusura di parentesi/virgolette solo se il cursore non è attaccato a una parola
+// (es. "ciao |" o "| ciao" chiude, "ciao|" o "|ciao" no).
+function shouldAutoClosePair(prevChar, nextChar) {
+  const isWordChar = (c) => !!c && /[\p{L}\p{N}_]/u.test(c);
+  return !isWordChar(prevChar) && !isWordChar(nextChar);
 }
 
 function escapeRegExp(string) { return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
@@ -2826,8 +2934,8 @@ window.addEventListener("DOMContentLoaded", () => {
     // 3. Auto-close apertura quando non c'è selezione
     if (!e.metaKey && !e.ctrlKey && !e.altKey && Object.keys(pairs).includes(e.key)) {
       const start = editor.selectionStart, end = editor.selectionEnd;
-      if (e.key === "'" && start > 0 && /\w/.test(editor.value.charAt(start - 1))) {
-        // Lascia digitare il singolo apice come apostrofo
+      if (!shouldAutoClosePair(editor.value.charAt(start - 1), editor.value.charAt(end))) {
+        // Adiacente a una parola: lascia digitare il singolo carattere senza chiuderlo
       } else {
         e.preventDefault();
         const left = editor.value.substring(0, start), right = editor.value.substring(end);
@@ -4519,6 +4627,12 @@ window.addEventListener("DOMContentLoaded", () => {
   });
 
   searchInput && searchInput.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      toggleSearchPanel(false);
+      return;
+    }
     if (e.key === "Enter") {
       e.preventDefault();
       e.stopPropagation();
@@ -4536,6 +4650,15 @@ window.addEventListener("DOMContentLoaded", () => {
       else goToNextMatch();
     });
   }
+  // Aggiorna i risultati della ricerca mentre si scrive in visual mode
+  let visualSearchRefreshTimer = null;
+  visualEditor && visualEditor.addEventListener("input", () => {
+    const sc = document.getElementById("search-container");
+    if (!sc || sc.classList.contains("hidden")) return;
+    clearTimeout(visualSearchRefreshTimer);
+    visualSearchRefreshTimer = setTimeout(() => performSearch(false), 200);
+  });
+
   searchPrevBtn && searchPrevBtn.addEventListener("click", goToPreviousMatch);
   searchNextBtn && searchNextBtn.addEventListener("click", goToNextMatch);
   searchCloseBtn && searchCloseBtn.addEventListener("click", () => toggleSearchPanel(false));
@@ -4614,10 +4737,16 @@ window.addEventListener("DOMContentLoaded", () => {
       }
     }
 
-    if (e.key === "Escape" && sc && !sc.classList.contains("hidden")) toggleSearchPanel(false);
+    const sc = document.getElementById("search-container");
+    if (e.key === "Escape" && sc && !sc.classList.contains("hidden")) {
+      e.preventDefault();
+      toggleSearchPanel(false);
+      return;
+    }
     if (e.key === "Enter" && sc && !sc.classList.contains("hidden")) {
-      // Don't hijack Enter if we are in the editor
-      if (document.activeElement === document.getElementById("editor")) return;
+      // Don't hijack Enter if we are typing in an editor
+      const ae = document.activeElement;
+      if (ae && (ae.tagName === 'TEXTAREA' || ae.tagName === 'INPUT' || ae.isContentEditable)) return;
       if (e.shiftKey) goToPreviousMatch(); else goToNextMatch();
     }
   });
@@ -11195,7 +11324,7 @@ window.addEventListener("DOMContentLoaded", () => {
         const rendered = renderKatexInline(mathContent);
         const rawClass = isCaretInside ? 've-math-raw' : 've-math-raw ve-hidden';
         const previewClass = isCaretInside ? 'katex-inline-container ve-hidden' : 'katex-inline-container';
-        result += `<span class="ve-token ve-token-math" data-ve-start="${tokenStartInLine}" data-ve-end="${tokenEndInLine}"><span class="${delimClass}">${delim}</span><span class="${previewClass}" data-ve-ui="true">${rendered}</span><span class="${rawClass}">${escapeVeHtml(mathContent)}</span><span class="${delimClass}">${delim}</span></span>`;
+        result += `<span class="ve-token ve-token-math" data-ve-start="${tokenStartInLine}" data-ve-end="${tokenEndInLine}"><span class="${delimClass}">${delim}</span><span class="${previewClass}" data-ve-ui="true" contenteditable="false">${rendered}</span><span class="${rawClass}">${escapeVeHtml(mathContent)}</span><span class="${delimClass}">${delim}</span></span>`;
       } else if (match[24]) {
         const tagTarget = match[25].trim();
         const tagAlias = match[26] ? match[26].trim() : tagTarget;
@@ -11851,15 +11980,67 @@ window.addEventListener("DOMContentLoaded", () => {
     }, 250);
   }
 
+  // Divide i blockquote che contengono righe non più citate (es. ">" cancellato):
+  // le righe senza ">" escono dal riquadro, le altre restano raggruppate.
+  function normalizeVisualBlockquotes(editorEl) {
+    let changed = false;
+    const quoteRe = /^(\s*)(>\s?)(.*)$/;
+    const bqs = Array.from(editorEl.querySelectorAll(':scope > blockquote.ve-blockquote-block'));
+    for (const bq of bqs) {
+      const lines = Array.from(bq.children).filter(c => c.classList && c.classList.contains('ve-line'));
+      if (lines.length === 0) {
+        bq.remove();
+        changed = true;
+        continue;
+      }
+      if (lines.every(l => quoteRe.test(getLineRawText(l)))) continue;
+
+      const parent = bq.parentNode;
+      const anchor = bq.nextSibling;
+      let currentGroup = null;
+      let firstGroupUsed = false;
+      const outNodes = [];
+      for (const line of lines) {
+        if (quoteRe.test(getLineRawText(line))) {
+          if (!currentGroup) {
+            if (!firstGroupUsed) {
+              currentGroup = bq;
+              firstGroupUsed = true;
+            } else {
+              currentGroup = document.createElement('blockquote');
+              currentGroup.className = 've-blockquote-block';
+              currentGroup.setAttribute('data-ve-block', 'quote');
+            }
+            outNodes.push(currentGroup);
+          }
+          currentGroup.appendChild(line);
+        } else {
+          line.classList.remove('ve-quote-line');
+          outNodes.push(line);
+          currentGroup = null;
+        }
+      }
+      if (!firstGroupUsed) bq.remove();
+      for (const n of outNodes) parent.insertBefore(n, anchor);
+      changed = true;
+    }
+    return changed;
+  }
+
   function checkAndFormatCompletedBlocks(editorEl) {
     if (!editorEl || !isVisualModeActive) return;
     const sel = window.getSelection();
     const currentActiveLine = sel?.anchorNode ? getLineFromNode(sel.anchorNode) : null;
     if (currentActiveLine && currentActiveLine.closest('.ve-block.ve-active')) return;
 
+    // Salva la posizione del cursore: spostare nodi nel DOM la farebbe perdere
+    const savedCaretLine = (sel && sel.isCollapsed && currentActiveLine && editorEl.contains(currentActiveLine)) ? currentActiveLine : null;
+    const savedCaretOffset = savedCaretLine ? getCaretOffsetInLine(savedCaretLine) : 0;
+
+    let changed = normalizeVisualBlockquotes(editorEl);
+
     const children = Array.from(editorEl.children);
     let i = 0;
-    let changed = false;
 
     while (i < children.length) {
       const child = children[i];
@@ -12005,12 +12186,13 @@ window.addEventListener("DOMContentLoaded", () => {
         const bq = document.createElement('blockquote');
         bq.className = 've-blockquote-block';
         bq.setAttribute('data-ve-block', 'quote');
+        // Inserisci prima il contenitore, poi spostaci dentro le righe
+        editorEl.insertBefore(bq, nodesToReplace[0]);
         for (const node of nodesToReplace) {
           bq.appendChild(node);
         }
-        editorEl.insertBefore(bq, nodesToReplace[0]);
         changed = true;
-        i++;
+        i = j;
         continue;
       }
 
@@ -12018,6 +12200,11 @@ window.addEventListener("DOMContentLoaded", () => {
     }
 
     if (changed) {
+      if (savedCaretLine && savedCaretLine.isConnected) {
+        setCaretOffsetInLine(savedCaretLine, savedCaretOffset);
+        lastActiveLineEl = savedCaretLine;
+        updateVisualDelimitersVisibility();
+      }
       syncVisualModeToEditor();
       if (typeof saveVisualSnapshotImmediate === 'function') {
         saveVisualSnapshotImmediate();
@@ -12028,12 +12215,19 @@ window.addEventListener("DOMContentLoaded", () => {
   function getLineFromNode(node) {
     if (!node || !visualEditor) return null;
     if (node === visualEditor) {
+      // Il cursore è sulla radice: (visualEditor, offset) indica una posizione tra i figli
       const sel = window.getSelection();
-      const offset = sel ? sel.anchorOffset : 0;
-      const child = visualEditor.children[Math.min(offset, Math.max(0, visualEditor.children.length - 1))];
-      if (child && child.classList.contains('ve-line')) return child;
-      const lines = visualEditor.querySelectorAll('.ve-line');
-      return lines.length > 0 ? lines[lines.length - 1] : null;
+      const offset = (sel && sel.anchorNode === visualEditor) ? sel.anchorOffset : 0;
+      const nodes = visualEditor.childNodes;
+      if (nodes.length === 0) return null;
+      const atEnd = offset >= nodes.length;
+      let child = nodes[Math.min(offset, nodes.length - 1)];
+      while (child && child.nodeType !== 1) child = atEnd ? child.previousSibling : child.nextSibling;
+      if (!child) return null;
+      if (child.classList.contains('ve-line')) return child;
+      const inner = child.querySelectorAll('.ve-line');
+      if (inner.length === 0) return null;
+      return atEnd ? inner[inner.length - 1] : inner[0];
     }
     let curr = node.nodeType === 3 ? node.parentElement : node;
     while (curr && curr !== visualEditor) {
@@ -12172,40 +12366,73 @@ window.addEventListener("DOMContentLoaded", () => {
     visualEditor.appendChild(fragment);
   }
 
+  function isVeUiNode(node) {
+    return node.nodeType === 1 && (
+      node.hasAttribute('data-ve-ui') ||
+      node.classList.contains('ve-task-checkbox') ||
+      node.classList.contains('ve-bullet-dot') ||
+      node.classList.contains('ve-number-label') ||
+      node.classList.contains('ve-image-wrapper') ||
+      node.classList.contains('katex-inline-container'));
+  }
+
   function getCaretOffsetInLine(lineEl) {
     const sel = window.getSelection();
     if (!sel || !sel.anchorNode || !lineEl.contains(sel.anchorNode)) {
       return 0;
     }
-    let offset = 0;
-    let found = false;
+    let pointNode = sel.anchorNode;
+    let pointOffset = sel.anchorOffset;
 
+    // Se il cursore è dentro un elemento di sola UI (es. KaTeX renderizzato),
+    // consideralo posizionato subito prima di quell'elemento.
+    let outermostUi = null;
+    for (let c = pointNode.nodeType === 3 ? pointNode.parentElement : pointNode; c && c !== lineEl; c = c.parentElement) {
+      if (isVeUiNode(c)) outermostUi = c;
+    }
+    if (outermostUi) {
+      pointNode = outermostUi.parentNode;
+      pointOffset = Array.prototype.indexOf.call(pointNode.childNodes, outermostUi);
+    }
+
+    const range = document.createRange();
+    range.setStart(lineEl, 0);
+    try {
+      range.setEnd(pointNode, pointOffset);
+    } catch (_) {
+      return 0;
+    }
+
+    let offset = 0;
+    let done = false;
     function walk(node) {
-      if (found) return;
+      if (done) return;
       if (node.nodeType === 3) {
-        if (node === sel.anchorNode) {
-          offset += sel.anchorOffset;
-          found = true;
+        if (node === range.endContainer) {
+          offset += range.endOffset;
+          done = true;
           return;
         }
-        offset += node.nodeValue.length;
+        if (range.comparePoint(node, node.nodeValue.length) === 0) {
+          offset += node.nodeValue.length;
+        } else {
+          done = true;
+        }
       } else if (node.nodeType === 1) {
-        if (node.hasAttribute('data-ve-ui') ||
-            node.classList.contains('ve-task-checkbox') ||
-            node.classList.contains('ve-bullet-dot') ||
-            node.classList.contains('ve-number-label') ||
-            node.classList.contains('ve-image-wrapper') ||
-            node.classList.contains('katex-inline-container')) {
+        if (isVeUiNode(node)) {
+          if (range.comparePoint(node, 0) !== 0) done = true;
           return;
         }
         for (let child = node.firstChild; child; child = child.nextSibling) {
           walk(child);
-          if (found) return;
+          if (done) return;
         }
       }
     }
-
-    walk(lineEl);
+    for (let child = lineEl.firstChild; child; child = child.nextSibling) {
+      walk(child);
+      if (done) break;
+    }
     return offset;
   }
 
@@ -12277,6 +12504,116 @@ window.addEventListener("DOMContentLoaded", () => {
     if (!lineEl) return;
     const lineDelims = lineEl.querySelectorAll(':scope > .ve-delim, :scope > .ve-heading-marker, :scope > .ve-bullet-marker, :scope > .ve-task-marker, :scope > .ve-number-marker, :scope > .ve-quote-marker, :scope > .ve-hr-marker, :scope > .ve-image-source');
     lineDelims.forEach((d) => d.classList.remove('ve-hidden'));
+  }
+
+  // Click su un'area vuota dell'editor (padding/margini): posiziona il cursore sulla riga
+  // più vicina in verticale invece di saltare a fine documento. Ritorna false se il punto
+  // è sotto l'ultima riga.
+  function placeVisualCaretNearPoint(x, y) {
+    if (!visualEditor) return false;
+    const tops = Array.from(visualEditor.children).filter(el => el.nodeType === 1);
+    if (tops.length === 0) return false;
+    const lastRect = tops[tops.length - 1].getBoundingClientRect();
+    if (y > lastRect.bottom) return false;
+
+    let best = null;
+    let bestDist = Infinity;
+    for (const el of tops) {
+      const r = el.getBoundingClientRect();
+      const dist = y < r.top ? r.top - y : (y > r.bottom ? y - r.bottom : 0);
+      if (dist < bestDist) { bestDist = dist; best = el; }
+      if (dist === 0) break;
+    }
+    if (!best) return false;
+
+    let lineEl = null;
+    if (best.classList.contains('ve-line')) {
+      lineEl = best;
+    } else if (best.classList.contains('ve-blockquote-block')) {
+      const lines = Array.from(best.querySelectorAll('.ve-line'));
+      let bd = Infinity;
+      for (const l of lines) {
+        const r = l.getBoundingClientRect();
+        const d = y < r.top ? r.top - y : (y > r.bottom ? y - r.bottom : 0);
+        if (d < bd) { bd = d; lineEl = l; }
+      }
+    } else {
+      return true; // blocco (codice/math/tabella): lascia il comportamento di default
+    }
+    if (!lineEl) return false;
+
+    const r = lineEl.getBoundingClientRect();
+    const raw = getLineRawText(lineEl);
+    const targetY = Math.min(Math.max(y, r.top + 1), r.bottom - 1);
+    const targetX = Math.min(Math.max(x, r.left + 1), r.right - 1);
+    let placed = false;
+    if (document.caretRangeFromPoint) {
+      const cr = document.caretRangeFromPoint(targetX, targetY);
+      if (cr && lineEl.contains(cr.startContainer)) {
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(cr);
+        placed = true;
+      }
+    }
+    if (!placed) setCaretOffsetInLine(lineEl, x < r.left + r.width / 2 ? 0 : raw.length);
+    lastActiveLineEl = lineEl;
+    updateVisualDelimitersVisibility();
+    return true;
+  }
+
+  // Frecce / Backspace / Canc vicino a una formula inline $...$: muove o cancella un
+  // carattere alla volta nel sorgente, così la formula si scompone invece di sparire.
+  function handleInlineMathKey(e) {
+    if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return false;
+    if (!['ArrowLeft', 'ArrowRight', 'Backspace', 'Delete'].includes(e.key)) return false;
+    const sel = window.getSelection();
+    if (!sel || !sel.isCollapsed || !sel.anchorNode) return false;
+    const lineEl = getLineFromNode(sel.anchorNode);
+    if (!lineEl || lineEl.closest('.ve-block') ||
+        lineEl.classList.contains('ve-code-line') || lineEl.classList.contains('ve-math-line') || lineEl.classList.contains('ve-table-line')) return false;
+    const tokens = Array.from(lineEl.querySelectorAll('.ve-token-math')).map(t => ({
+      start: parseInt(t.getAttribute('data-ve-start'), 10),
+      end: parseInt(t.getAttribute('data-ve-end'), 10)
+    })).filter(t => !isNaN(t.start) && !isNaN(t.end));
+    if (tokens.length === 0) return false;
+
+    const raw = getLineRawText(lineEl);
+    const off = getCaretOffsetInLine(lineEl);
+    const within = (o) => tokens.some(t => o >= t.start && o <= t.end);
+
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      const target = e.key === 'ArrowLeft' ? off - 1 : off + 1;
+      if (target < 0 || target > raw.length) return false;
+      if (!within(off) && !within(target)) return false;
+      e.preventDefault();
+      e.stopPropagation();
+      setCaretOffsetInLine(lineEl, target);
+      lastActiveLineEl = lineEl;
+      updateVisualDelimitersVisibility();
+      setCaretOffsetInLine(lineEl, target);
+      return true;
+    }
+
+    const delPos = e.key === 'Backspace' ? off - 1 : off;
+    if (delPos < 0 || delPos >= raw.length) return false;
+    if (!tokens.some(t => delPos >= t.start && delPos < t.end)) return false;
+    e.preventDefault();
+    e.stopPropagation();
+    const newRaw = raw.slice(0, delPos) + raw.slice(delPos + 1);
+    const parsed = parseVeLine(newRaw, true, delPos);
+    lineEl.className = parsed.className;
+    lineEl.innerHTML = parsed.html;
+    setCaretOffsetInLine(lineEl, delPos);
+    lastActiveLineEl = lineEl;
+    updateVisualDelimitersVisibility();
+    setCaretOffsetInLine(lineEl, delPos);
+    syncVisualModeToEditor();
+    recordVisualChange(true);
+    if (typeof debouncedCheckAndFormatCompletedBlocks === 'function') {
+      debouncedCheckAndFormatCompletedBlocks(visualEditor);
+    }
+    return true;
   }
 
   function updateVisualDelimitersVisibility() {
@@ -12682,6 +13019,12 @@ window.addEventListener("DOMContentLoaded", () => {
           iconEyeOff.classList.add("hidden");
         }
       }
+    }
+
+    // Ricalcola la ricerca aperta sul nuovo editor (visual o testuale)
+    const searchContainerEl = document.getElementById("search-container");
+    if (searchContainerEl && !searchContainerEl.classList.contains("hidden")) {
+      setTimeout(() => performSearch(false), 30);
     }
   }
 
@@ -13209,6 +13552,9 @@ window.addEventListener("DOMContentLoaded", () => {
         visualModeRedo();
         return;
       }
+      if (handleInlineMathKey(e)) {
+        return;
+      }
 
       // Visual Mode text formatting and block insertion shortcuts
       if (isCmdOrCtrl && !e.altKey) {
@@ -13358,8 +13704,8 @@ window.addEventListener("DOMContentLoaded", () => {
           if (lineEl) {
             const caretOffset = getCaretOffsetInLine(lineEl);
             const rawText = getLineRawText(lineEl);
-            if (e.key === "'" && caretOffset > 0 && /\w/.test(rawText.charAt(caretOffset - 1))) {
-              // Lascia digitare il singolo apice come apostrofo in parola
+            if (!shouldAutoClosePair(rawText.charAt(caretOffset - 1), rawText.charAt(caretOffset))) {
+              // Adiacente a una parola: lascia digitare il singolo carattere senza chiuderlo
             } else {
               e.preventDefault();
               e.stopPropagation();
@@ -14290,6 +14636,8 @@ window.addEventListener("DOMContentLoaded", () => {
         if (currentActiveBlockEl) {
           deactivateBlockEditor(currentActiveBlockEl);
         }
+        // Click a lato di una riga (padding/margini): resta sulla riga cliccata
+        if (placeVisualCaretNearPoint(e.clientX, e.clientY)) return;
         const topLines = Array.from(visualEditor.children).filter(el => el.classList.contains('ve-line'));
         if (topLines.length === 0 || visualEditor.lastElementChild?.classList.contains('ve-block')) {
           const newLine = document.createElement('div');
@@ -14488,6 +14836,7 @@ window.addEventListener("DOMContentLoaded", () => {
         if (currentActiveBlockEl) {
           deactivateBlockEditor(currentActiveBlockEl);
         }
+        if (placeVisualCaretNearPoint(e.clientX, e.clientY)) return;
         const topLines = Array.from(visualEditor.children).filter(el => el.classList.contains('ve-line'));
         if (topLines.length === 0 || visualEditor.lastElementChild?.classList.contains('ve-block')) {
           const newLine = document.createElement('div');

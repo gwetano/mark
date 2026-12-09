@@ -285,18 +285,22 @@
     </div>
 
     <div id="search-container" class="hidden">
-      <input type="text" id="search-input" data-i18n-placeholder="search_placeholder" placeholder="Search..." />
+      <svg class="search-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      <input type="text" id="search-input" data-i18n-placeholder="search_placeholder" placeholder="Search..." spellcheck="false" autocomplete="off" />
+      <span id="search-results">0/0</span>
       <div id="search-buttons">
-        <button id="search-button" data-i18n-title="search_button" title="Search">&rarr;</button>
-        <button id="search-prev" data-i18n-title="search_prev" title="Previous">&uarr;</button>
-        <button id="search-next" data-i18n-title="search_next" title="Next">&darr;</button>
+        <button id="search-prev" data-i18n-title="search_prev" title="Previous">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"/></svg>
+        </button>
+        <button id="search-next" data-i18n-title="search_next" title="Next">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
         <button id="search-close" data-i18n-title="search_close" title="Close">
           <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor">
             <path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/>
           </svg>
         </button>
       </div>
-      <span id="search-results">0/0</span>
     </div>
 
     <div id="app-container">
