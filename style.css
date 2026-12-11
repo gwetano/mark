@@ -4421,6 +4421,77 @@ body.dark table.ve-table tr:hover {
   line-height: 1.6;
 }
 
+/* ====== TABELLE EDITABILI (celle cliccabili, stile Obsidian) ====== */
+#visual-editor table.ve-table-edit {
+  cursor: text;
+  table-layout: auto;
+}
+
+table.ve-table-edit th,
+table.ve-table-edit td {
+  position: relative;
+  vertical-align: top;
+  transition: box-shadow 0.12s ease, background-color 0.12s ease;
+}
+
+table.ve-table-edit th {
+  font-weight: 600;
+  background-color: rgba(127, 127, 127, 0.06);
+}
+
+table.ve-table-edit th:focus-within,
+table.ve-table-edit td:focus-within {
+  box-shadow: inset 0 0 0 2px #3b82f6;
+  background-color: rgba(59, 130, 246, 0.04);
+}
+
+#visual-editor .ve-line.ve-cell {
+  display: block;
+  min-height: 1.5em;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: none !important;
+  background: transparent !important;
+  outline: none;
+  white-space: pre-wrap;
+  word-break: break-word;
+  text-align: inherit;
+  line-height: 1.5;
+}
+
+/* ====== CALLOUT NEI BLOCKQUOTE (visual mode) ====== */
+blockquote.ve-blockquote-block.ve-callout,
+body.dark blockquote.ve-blockquote-block.ve-callout {
+  background-color: var(--callout-bg, rgba(16, 185, 129, 0.05));
+  border-left: 4px solid var(--callout-color, #10b981);
+  border-top: 1px solid var(--callout-border, rgba(16, 185, 129, 0.22));
+  border-right: 1px solid var(--callout-border, rgba(16, 185, 129, 0.22));
+  border-bottom: 1px solid var(--callout-border, rgba(16, 185, 129, 0.22));
+  border-radius: 0 8px 8px 0;
+  padding: 12px 18px 14px 18px;
+  color: var(--fg);
+}
+
+.ve-callout-header {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: 6px;
+  vertical-align: middle;
+  font-weight: 700;
+  user-select: none;
+  cursor: text;
+}
+
+.ve-callout-header .callout-title {
+  font-size: 0.88rem;
+}
+
+.ve-line.ve-callout-line .ve-callout-tag {
+  color: var(--callout-color, #10b981);
+  font-weight: 600;
+}
+
 /* ====== KATEX MATH DISPLAY (Stile identico a #preview) ====== */
 .ve-block.ve-math-block {
   margin: 18px 0;
@@ -4430,7 +4501,7 @@ body.dark table.ve-table tr:hover {
 
 .ve-math-editor {
   background-color: rgba(127, 127, 127, 0.05);
-  border: 1px dashed var(--explorer-border, #ccc);
+  border: none;
   border-radius: 6px;
   padding: 10px 14px;
   font-family: var(--code-font-family, monospace);
@@ -4440,7 +4511,7 @@ body.dark table.ve-table tr:hover {
 .ve-math-live {
   margin-top: 10px;
   padding-top: 10px;
-  border-top: 1px dashed rgba(127, 127, 127, 0.2);
+  border-top: 1px solid rgba(127, 127, 127, 0.12);
 }
 
 .ve-math-preview.ve-math-empty {
@@ -4452,7 +4523,7 @@ body.dark table.ve-table tr:hover {
   max-width: 130px;
   border-radius: 6px !important;
   background-color: rgba(127, 127, 127, 0.08) !important;
-  border: 1px dashed var(--explorer-border, rgba(127, 127, 127, 0.35)) !important;
+  border: none !important;
   cursor: pointer;
   user-select: text;
   transition: all 0.15s ease;
@@ -4460,7 +4531,6 @@ body.dark table.ve-table tr:hover {
 
 .ve-math-preview.ve-math-empty:hover {
   background-color: rgba(127, 127, 127, 0.15) !important;
-  border-color: var(--fg, #555) !important;
 }
 
 .ve-math-empty-dollars {
