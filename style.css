@@ -1534,8 +1534,11 @@ body.dark {
 }
 
 #search-container:focus-within {
-  border-color: #3b82f6;
-  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.25), 0 4px 14px rgba(0, 0, 0, 0.15);
+  border-color: rgba(0, 0, 0, 0.25);
+}
+
+body.dark #search-container:focus-within {
+  border-color: rgba(255, 255, 255, 0.28);
 }
 
 #search-container.hidden {
@@ -2357,7 +2360,7 @@ body.dark #preview tr:hover {
   margin: 16px 0;
   background: #fff;
   border: 1px solid #d0d7de;
-  font-size: 16px;
+  font-size: 1em;
 }
 
 .markdown-body th,
@@ -3218,14 +3221,14 @@ body.dark .shortcut-keys kbd {
 }
 
 #preview:hover ~ .preview-export-widget,
+#visual-editor-container:hover ~ .preview-export-widget,
 .preview-export-widget:hover,
 .preview-export-widget.menu-open,
 .preview-export-widget.visible {
   opacity: 1 !important;
 }
 
-#container.solo-editor .preview-export-widget,
-#container.visual-mode .preview-export-widget {
+#container.solo-editor .preview-export-widget {
   display: none !important;
 }
 
@@ -4492,6 +4495,88 @@ body.dark blockquote.ve-blockquote-block.ve-callout {
   font-weight: 600;
 }
 
+/* ====== HTML IN VISUAL MODE ====== */
+.ve-html-placeholder,
+.ve-html-editor .ve-html-line,
+.ve-html-raw {
+  font-variant-ligatures: none;
+  font-feature-settings: "liga" 0, "calt" 0;
+}
+
+.ve-block.ve-html-block {
+  margin: 12px 0;
+  cursor: text;
+}
+
+.ve-html-preview {
+  white-space: normal !important;
+  user-select: text;
+  border-radius: 6px;
+  transition: background-color 0.15s ease;
+}
+
+.ve-html-preview:hover {
+  background-color: rgba(127, 127, 127, 0.04);
+}
+
+.ve-html-preview > :first-child,
+.ve-html-live > :first-child {
+  margin-top: 0;
+}
+
+.ve-html-preview > :last-child,
+.ve-html-live > :last-child {
+  margin-bottom: 0;
+}
+
+.ve-html-preview img,
+.ve-html-live img,
+.ve-html-inline-preview img {
+  max-width: 100%;
+}
+
+.ve-html-placeholder {
+  font-family: var(--code-font-family, monospace);
+  font-size: 0.85em;
+  color: #888888;
+  opacity: 0.75;
+  white-space: pre-wrap;
+  padding: 2px 0;
+}
+
+.ve-html-editor {
+  background-color: rgba(127, 127, 127, 0.05);
+  border-radius: 6px;
+  padding: 10px 14px;
+}
+
+.ve-html-editor .ve-html-line {
+  font-family: var(--code-font-family, monospace);
+  font-size: 0.88em;
+  white-space: pre-wrap;
+}
+
+.ve-html-live {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(127, 127, 127, 0.12);
+  white-space: normal;
+}
+
+.ve-html-raw {
+  font-family: var(--code-font-family, monospace);
+  font-size: 0.88em;
+  color: #888888;
+}
+
+.ve-html-inline-preview {
+  display: inline;
+}
+
+.ve-html-inline-preview img {
+  vertical-align: middle;
+}
+
 /* ====== KATEX MATH DISPLAY (Stile identico a #preview) ====== */
 .ve-block.ve-math-block {
   margin: 18px 0;
@@ -4595,45 +4680,6 @@ body.dark .ve-math-empty-dollars {
   border-radius: 4px;
   margin-bottom: 6px;
   cursor: text;
-}
-
-/* NAVBAR BUTTON: Same color as other buttons, NO BLUE */
-#btn-toggle-visual-mode {
-  position: relative;
-  color: var(--fg);
-  background: none;
-  border: none;
-  cursor: pointer;
-  padding: 5px;
-  border-radius: 4px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: background-color 0.15s ease;
-}
-
-#btn-toggle-visual-mode svg {
-  display: block;
-}
-
-#btn-toggle-visual-mode:hover {
-  background-color: var(--explorer-hover);
-}
-
-#btn-toggle-visual-mode.active {
-  background: transparent !important;
-  color: var(--fg) !important;
-}
-
-#btn-toggle-visual-mode.active:hover {
-  background-color: var(--explorer-hover);
-}
-
-#btn-toggle-visual-mode:disabled,
-#btn-toggle-visual-mode.disabled {
-  opacity: 0.28 !important;
-  cursor: not-allowed !important;
-  pointer-events: none !important;
 }
 
 /* Navbar invisibile ma draggabile in Reading Mode */
