@@ -689,11 +689,11 @@
               </div>
             </div>
 
-            <!-- ACTIVE DEPTH / HIDDEN FILTER BANNER -->
-            <div id="concept-map-filter-banner" class="concept-map-filter-banner hidden"></div>
-
-            <!-- SELECTION BANNER (CONNECT MULTIPLE NODES) -->
-            <div id="concept-map-selection-banner" class="concept-map-selection-banner hidden"></div>
+            <!-- BOTTOM DOCK: ACTIVE FILTER + SELECTION (lontano da ricerca e pulsanti in alto) -->
+            <div class="concept-map-bottom-dock">
+              <div id="concept-map-selection-banner" class="concept-map-selection-banner hidden"></div>
+              <div id="concept-map-filter-banner" class="concept-map-filter-banner hidden"></div>
+            </div>
 
             <!-- FOLDER COLOR LEGEND -->
             <div id="concept-map-legend" class="concept-map-legend"></div>
@@ -718,9 +718,10 @@
         </div>
         <span id="word-count">words: 0</span>
         <span id="footer-lang-display" class="footer-lang-display">EN</span>
-        <div class="connection-status">
+        <div class="connection-status" id="connection-status" tabindex="0">
           <div class="status-indicator"></div>
-          <span id="connection-text" data-i18n="status_online">Online</span>
+          <span id="connection-text">Online</span>
+          <div id="connection-popover" class="connection-popover" role="tooltip"></div>
         </div>
       </div>
     </div>

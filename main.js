@@ -70,6 +70,12 @@ function initializeRemote() {
 }
 
 // Window control IPC handlers (for Windows/Linux custom buttons)
+// Stato della modalità lettura (per l'etichetta del menu contestuale)
+let isReadingModeActive = false;
+ipcMain.on('reading-mode-changed', (_event, active) => {
+  isReadingModeActive = !!active;
+});
+
 ipcMain.on('window-minimize', () => {
   if (win && !win.isDestroyed()) win.minimize();
 });
@@ -255,6 +261,13 @@ function createWindow() {
       label: i18n.t('context_select_all'),
       accelerator: 'CmdOrCtrl+A',
       role: 'selectAll'
+    }));
+
+    menu.append(new MenuItem({ type: 'separator' }));
+    menu.append(new MenuItem({
+      label: i18n.t(isReadingModeActive ? 'exit_reading_mode' : 'view_reading_mode'),
+      accelerator: 'F11',
+      click: () => win.webContents.send('toggle-reading-mode')
     }));
 
     menu.popup();
@@ -510,6 +523,13 @@ function buildApplicationMenu() {
           }
         },
         { type: "separator" },
+        {
+          label: i18n.t("view_reading_mode"),
+          accelerator: "F11",
+          click: () => {
+            win.webContents.send("toggle-reading-mode");
+          }
+        },
         {
           label: i18n.t("menu_dark_mode"),
           accelerator: "CmdOrCtrl+M",
