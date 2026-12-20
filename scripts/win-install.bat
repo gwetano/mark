@@ -1,6 +1,9 @@
 @echo off
 rem Script di installazione di Mark per Windows
 
+rem Lavora sempre dalla radice del repository, ovunque venga lanciato lo script
+cd /d "%~dp0.."
+
 echo Creazione directory di installazione...
 if not exist "%LOCALAPPDATA%\Programs\Mark" mkdir "%LOCALAPPDATA%\Programs\Mark"
 

@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="images/logo_dark.png" alt="Mark" width="140" />
+<img src="assets/images/logo_dark.png" alt="Mark" width="140" />
 
 ### Write. Preview. Export. All offline.
 
@@ -18,7 +18,7 @@ No account. No cloud. No bloat.
 [**Website**](https://gwetano.vercel.app/mark/) · [**Releases**](https://github.com/gwetano/mark/releases)
 <br/>
 
-<img src="build/preview.gif" alt="Mark preview" width="800" />
+<img src="docs/preview.gif" alt="Mark preview" width="800" />
 
 [![XERJ Corpus Hub contributor](https://hub.xerj.org/contributors/gwetano/badge.svg)](https://hub.xerj.org/contributors/gwetano)
 
@@ -32,14 +32,28 @@ Most editors are too heavy and want your data in their cloud. Mark opens folders
 
 ## Features
 
-- **Live preview**: split, editor-only or preview-only
-- **Folder explorer**: open a whole folder and jump between notes
-- **Real-time collaboration (Beta)**: peer-to-peer live editing via WebRTC with no account required
-- **Export to PDF**: with clickable table of contents and custom image sizes
-- **Export to HTML**: turn your docs into a ready-to-publish page
-- **Math**: LaTeX formulas with KaTeX
-- **100% local**: no uploads, no tracking, works offline
-- **Light & dark theme**
+**Writing**
+- **Visual mode**: a single editable view where Markdown is rendered as you type. Default view, can be switched to the classic split view in Settings
+- **Split view**: editor and live preview side by side, or editor-only / preview-only
+- **Reading mode**: hides toolbar, tabs and footer. Move the pointer to the top or bottom edge to bring them back. The concept map and visual mode stay editable
+- **Markdown extras**: tables you can edit in place, callouts (`> [!NOTE]`), task lists, math with KaTeX, Mermaid diagrams, syntax highlighting for code blocks
+- **Spellcheck** with a custom dictionary, find in document, autosave
+
+**Notes and folders**
+- **Folder explorer** with tabs: open a folder and move between notes
+- **Concept map**: a graph of the notes in a folder, linked by shared tags (`[[tag]]`) and headings. Search, filter by depth, hide nodes, add or remove links by hand
+- **PDF viewer**: open PDF files in a tab next to your notes
+- **Import**: convert PDF, Word, PowerPoint, Excel and HTML files to Markdown
+
+**Export**
+- **PDF**: page size, margins, font, alignment, page numbers and a clickable table of contents, with a live preview before saving
+- **HTML**: a single self-contained page with fonts and math embedded
+
+**Other**
+- **Real-time collaboration (Beta)**: peer-to-peer live editing over WebRTC, no account required
+- **Light and dark theme**, English and Italian interface
+- **Local files only**: no account, no tracking, your notes stay on disk. Editing, preview, math, export and the concept map work offline. Mermaid, code highlighting, collaboration and update checks need a connection; hover the Online/Offline label in the footer to see what is available
+- **Automatic updates** from GitHub releases
 
 ## Quick start
 
@@ -62,9 +76,16 @@ cd mark
 ```
 
 ```bash
-bash lin-install.sh     # Linux
-bash mac-install.sh     # macOS
-./win-install.bat       # Windows
+bash scripts/lin-install.sh     # Linux
+bash scripts/mac-install.sh     # macOS
+scripts\win-install.bat         # Windows
+```
+
+To run it in development:
+
+```bash
+npm install
+npm start
 ```
 
 ## Tips
@@ -78,6 +99,13 @@ bash mac-install.sh     # macOS
 ![Diagram[full]](img.png)     <!-- 100% -->
 ```
 
+**Linking notes in the concept map**: notes that share a tag are connected. The first time you open the map in a folder, Mark asks to create a `.mark/` directory where it keeps the graph.
+
+```md
+# Thermodynamics
+[[physics]] [[energy]]
+```
+
 ## Shortcuts
 
 | Action | Shortcut |
@@ -85,12 +113,33 @@ bash mac-install.sh     # macOS
 | Save | `Ctrl/Cmd + S` |
 | New file | `Ctrl/Cmd + N` |
 | Open file / folder | `Ctrl/Cmd + O` / `Shift + O` |
-| Toggle theme | `Ctrl/Cmd + M` |
-| Toggle explorer | `Ctrl/Cmd + R` |
+| Close tab | `Ctrl/Cmd + W` |
+| Import document | `Ctrl/Cmd + Alt + I` |
+| Export PDF / HTML | `Ctrl/Cmd + Alt + E` / `Ctrl/Cmd + Shift + E` |
 | Find | `Ctrl/Cmd + F` |
-| Bold / Italic / Link | `Ctrl/Cmd + B` / `I` / `L` |
+| Bold / Italic / Underline / Link | `Ctrl/Cmd + B` / `I` / `U` / `L` |
+| Insert image / paste image | `Ctrl/Cmd + Shift + I` / `Shift + V` |
+| Visual mode | `Ctrl/Cmd + Alt + V` |
+| Editor only / preview only | `Ctrl/Cmd + Shift + L` / `Shift + P` |
+| Reading mode | `F11` (exit with `Esc`) |
+| Toggle explorer | `Ctrl/Cmd + R` |
+| Toggle theme | `Ctrl/Cmd + M` |
 
 More in the [Documentation & Syntax Guide](https://gwetano.vercel.app/mark/docs/).
+
+## Project structure
+
+```
+src/
+  main/        Electron main process (window, menus, file dialogs, PDF printing, updates)
+  renderer/    UI: index.html, renderer.js, styles, concept map, collaboration, HTML export
+  shared/      code used by both processes (translations)
+assets/        fonts and images
+vendor/        bundled third-party libraries (KaTeX, marked, pdf.js)
+build/         app icons used by electron-builder
+scripts/       install scripts for Linux, macOS and Windows
+docs/          images used in this README
+```
 
 ## Contributing
 

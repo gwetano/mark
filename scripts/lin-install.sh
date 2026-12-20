@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 
+# Lavora sempre dalla radice del repository, ovunque venga lanciato lo script
+cd "$(dirname "$0")/.." || exit 1
+
 # Imposta variabili per i percorsi
 DIST_DIR="$PWD/dist/linux-unpacked"
 APPIMAGE_PATH="$DIST_DIR/mark"
@@ -77,7 +80,7 @@ for i in "${!steps[@]}"; do
       [ -f "$INSTALL_DIR/Mark" ] && sudo chmod +x "$INSTALL_DIR/Mark" 2>/dev/null || true
       ;;
     "Compilazione mark.c")
-      if gcc -O2 -o mark mark.c; then
+      if gcc -O2 -o mark scripts/mark.c; then
         sudo cp mark "$BIN_DIR/mark"
         sudo chmod +x "$BIN_DIR/mark"
       else

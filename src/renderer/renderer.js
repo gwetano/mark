@@ -1,5 +1,5 @@
 // --- CARICAMENTO INIZIALE DEL TEMA E DELLA LINGUA ---
-const i18n = require("./i18n.js");
+const i18n = require("../shared/i18n.js");
 const savedTheme = localStorage.getItem('mark-theme') || 'light'; 
 if (savedTheme === 'dark') {
   document.body.classList.add('dark');
@@ -19,7 +19,7 @@ const os = require("os");
 const { dialog, clipboard } = require("@electron/remote");
 let katexLib = null;
 try {
-  katexLib = require("./api/katex.min.js");
+  katexLib = require("../../vendor/katex/katex.min.js");
 } catch (e) {
   if (typeof window !== "undefined") katexLib = window.katex;
 }
@@ -35,9 +35,9 @@ const conceptMapModule = require("./concept-map.js");
 
 let pdfjsLib = null;
 try {
-  pdfjsLib = require("./lib/pdfjs/pdf.js");
+  pdfjsLib = require("../../vendor/pdfjs/pdf.js");
   if (pdfjsLib && pdfjsLib.GlobalWorkerOptions) {
-    pdfjsLib.GlobalWorkerOptions.workerSrc = path.join(__dirname, "lib/pdfjs/pdf.worker.js");
+    pdfjsLib.GlobalWorkerOptions.workerSrc = path.join(__dirname, "..", "..", "vendor", "pdfjs", "pdf.worker.js");
   }
 } catch (e) {
   console.warn("PDF.js loading error:", e);
@@ -239,7 +239,7 @@ if (platform !== 'darwin') {
 // ====== GROQ AI (facoltativo) ===============================================
 let GROQ_API_KEY = '';
 try {
-  const envPath = path.join(__dirname, '.env.local');
+  const envPath = path.join(__dirname, '..', '..', '.env.local');
   if (fs.existsSync(envPath)) {
     const content = fs.readFileSync(envPath, 'utf8');
     const match = content.match(/^GROQ_API_KEY=(.+)$/m);
@@ -553,7 +553,7 @@ function getKatex() {
   if (katexLib) return katexLib;
   if (typeof window !== "undefined" && window.katex) return window.katex;
   try {
-    katexLib = require("./api/katex.min.js");
+    katexLib = require("../../vendor/katex/katex.min.js");
     return katexLib;
   } catch (e) {
     return null;
@@ -7942,11 +7942,11 @@ window.addEventListener("DOMContentLoaded", () => {
 
       let pdfjs = window.pdfjsLib;
       if (!pdfjs) {
-        pdfjs = require('./lib/pdfjs/pdf.js');
+        pdfjs = require('../../vendor/pdfjs/pdf.js');
       }
       if (pdfjs && pdfjs.GlobalWorkerOptions) {
         try {
-          pdfjs.GlobalWorkerOptions.workerSrc = path.join(__dirname, 'lib', 'pdfjs', 'pdf.worker.js');
+          pdfjs.GlobalWorkerOptions.workerSrc = path.join(__dirname, '..', '..', 'vendor', 'pdfjs', 'pdf.worker.js');
         } catch (e) {
           pdfjs.disableWorker = true;
         }

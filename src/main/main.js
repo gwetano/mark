@@ -3,7 +3,7 @@ const path = require("path");
 const fs = require("fs");
 const remoteMain = require("@electron/remote/main");
 const { autoUpdater } = require("electron-updater");
-const i18n = require("./i18n.js");
+const i18n = require("../shared/i18n.js");
 
 let win;
 let printWin = null;
@@ -273,7 +273,7 @@ function createWindow() {
     menu.popup();
   });
 
-  win.loadFile("index.html");
+  win.loadFile(path.join(__dirname, "..", "renderer", "index.html"));
 
   win.on('maximize', () => {
     if (win && !win.isDestroyed()) {
@@ -555,7 +555,7 @@ function createPrintWindow() {
     }
   });
 
-  printWin.loadFile("print.html");
+  printWin.loadFile(path.join(__dirname, "..", "renderer", "print.html"));
   printWin.on('closed', () => {
     printWin = null;
   });
@@ -565,7 +565,7 @@ let interFontBase64 = null;
 function getInterFontBase64() {
   if (!interFontBase64) {
     try {
-      const fontPath = path.join(__dirname, "fonts", "inter", "Inter-Regular.ttf");
+      const fontPath = path.join(__dirname, "..", "..", "assets", "fonts", "inter", "Inter-Regular.ttf");
       if (fs.existsSync(fontPath)) {
         interFontBase64 = fs.readFileSync(fontPath).toString("base64");
       }

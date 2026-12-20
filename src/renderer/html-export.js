@@ -12,7 +12,7 @@ function getLocalFontBase64(subfolder, filename) {
     return fontBase64Cache[key];
   }
   try {
-    const fullPath = path.join(__dirname, 'fonts', subfolder, filename);
+    const fullPath = path.join(__dirname, '..', '..', 'assets', 'fonts', subfolder, filename);
     if (fs.existsSync(fullPath)) {
       const data = fs.readFileSync(fullPath).toString('base64');
       fontBase64Cache[key] = data;
@@ -28,8 +28,8 @@ function getLocalKatexAssets() {
   if (katexCssCache !== null) return katexCssCache;
   try {
     let css = '';
-    const minCssPath = path.join(__dirname, 'api', 'katex.min.css');
-    const fontsCssPath = path.join(__dirname, 'api', 'katex-fonts.css');
+    const minCssPath = path.join(__dirname, '..', '..', 'vendor', 'katex', 'katex.min.css');
+    const fontsCssPath = path.join(__dirname, '..', '..', 'vendor', 'katex', 'katex-fonts.css');
     if (fs.existsSync(minCssPath)) {
       css += fs.readFileSync(minCssPath, 'utf8') + '\n';
     }

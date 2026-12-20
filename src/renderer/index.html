@@ -6,10 +6,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Mark</title>
   <link rel="stylesheet" href="style.css" />
-  <script src="./api/marked.min.js"></script>
-  <script src="./lib/pdfjs/pdf.js"></script>
-  <link rel="stylesheet" href="./api/katex.min.css">
-  <link rel="stylesheet" href="./api/katex-fonts.css">
+  <script src="../../vendor/marked/marked.min.js"></script>
+  <script src="../../vendor/pdfjs/pdf.js"></script>
+  <link rel="stylesheet" href="../../vendor/katex/katex.min.css">
+  <link rel="stylesheet" href="../../vendor/katex/katex-fonts.css">
 
   <link id="highlight-theme" rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github.min.css">
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
@@ -18,8 +18,8 @@
 <script>
   mermaid.initialize({ startOnLoad: false });
 </script>
-<script defer src="./api/katex.min.js"></script>
-<script defer src="./api/auto-render.min.js" onload="renderMathInElement(document.body, {
+<script defer src="../../vendor/katex/katex.min.js"></script>
+<script defer src="../../vendor/katex/auto-render.min.js" onload="renderMathInElement(document.body, {
           delimiters: [
               {left: '$$', right: '$$', display: true},
               {left: '$', right: '$', display: false}
@@ -339,7 +339,7 @@
         <!-- EMPTY STATE (VS Code / WhatsApp Web style) -->
         <div id="empty-state" class="hidden">
           <div class="empty-state-content">
-            <img id="empty-state-logo" src="./images/logo_white.png" alt="Mark" />
+            <img id="empty-state-logo" src="../../assets/images/logo_white.png" alt="Mark" />
             <div class="empty-state-menu">
               <button id="empty-btn-new-file" class="empty-menu-item">
                 <span class="empty-item-left">

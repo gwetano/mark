@@ -1,7 +1,7 @@
 // ====== MARK COLLABORATION MODULE (Yjs + WebRTC) ======
 const Y = require('yjs');
 const { WebrtcProvider } = require('y-webrtc');
-const i18n = require('./i18n.js');
+const i18n = require('../shared/i18n.js');
 
 let ydoc = null;
 let provider = null;

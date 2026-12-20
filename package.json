@@ -1,8 +1,8 @@
 {
     "name": "Mark",
-    "version": "3.1.5",
+    "version": "3.2.0",
     "description": "Editor Markdown",
-    "main": "main.js",
+    "main": "src/main/main.js",
     "scripts": {
         "start": "electron .",
         "build": "electron-builder"
@@ -42,6 +42,11 @@
         "directories": {
             "output": "dist"
         },
+        "files": [
+            "**/*",
+            "!docs/**",
+            "!scripts/**"
+        ],
         "win": {
             "icon": "build/mark.ico",
             "target": [

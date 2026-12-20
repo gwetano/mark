@@ -1,5 +1,8 @@
 #!/bin/bash
 
+# Lavora sempre dalla radice del repository, ovunque venga lanciato lo script
+cd "$(dirname "$0")/.." || exit 1
+
 # Funzione barra di avanzamento testuale
 progress_bar() {
   local progress=$1
