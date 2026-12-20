@@ -525,6 +525,7 @@ class ConceptGraphSimulation {
 
     // Interaction state
     this.isPanning = false;
+    this.followView = false;
     this.panStartX = 0;
     this.panStartY = 0;
     this.draggedNode = null;
@@ -907,6 +908,7 @@ class ConceptGraphSimulation {
 
     c.addEventListener('wheel', (e) => {
       e.preventDefault();
+      this.setFollowView(false);
       const rect = c.getBoundingClientRect();
       const mouseX = e.clientX - rect.left;
       const mouseY = e.clientY - rect.top;
@@ -940,6 +942,7 @@ class ConceptGraphSimulation {
 
     c.addEventListener('mousedown', (e) => {
       if (e.button !== 0) return;
+      this.setFollowView(false);
       const rect = c.getBoundingClientRect();
       const mouseX = e.clientX - rect.left;
       const mouseY = e.clientY - rect.top;
@@ -1154,9 +1157,10 @@ class ConceptGraphSimulation {
     this.wake();
   }
 
-  fitToView() {
+  // Calcola la camera (scala + traslazione) che inquadra tutti i nodi visibili
+  computeFitTransform() {
     const visibleNodes = this.nodes.filter(n => this.isNodeVisible(n));
-    if (visibleNodes.length === 0) return;
+    if (visibleNodes.length === 0) return null;
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
     for (const n of visibleNodes) {
       if (n.x < minX) minX = n.x;
@@ -1174,14 +1178,55 @@ class ConceptGraphSimulation {
 
     const scaleX = width / graphWidth;
     const scaleY = height / graphHeight;
-    this.scale = Math.min(Math.max(Math.min(scaleX, scaleY), 0.25), 1.8);
+    const scale = Math.min(Math.max(Math.min(scaleX, scaleY), 0.25), 1.8);
 
     const midX = (minX + maxX) / 2;
     const midY = (minY + maxY) / 2;
-    this.transformX = width / 2 - midX * this.scale;
-    this.transformY = height / 2 - midY * this.scale;
+    return { scale, midX, midY, width, height };
+  }
 
+  fitToView() {
+    const fit = this.computeFitTransform();
+    if (!fit) return;
+    this.scale = fit.scale;
+    this.transformX = fit.width / 2 - fit.midX * fit.scale;
+    this.transformY = fit.height / 2 - fit.midY * fit.scale;
     this.wake();
+  }
+
+  // "Centra": se l'animazione dinamica è attiva la camera continua a seguire
+  // il bounding box del grafo mentre si muove, finché l'utente non interagisce.
+  fitAndFollow() {
+    if (!this.physics.dynamicIdle) {
+      this.setFollowView(false);
+      this.fitToView();
+      return;
+    }
+    this.setFollowView(true);
+    this.wake(0.01);
+  }
+
+  setFollowView(enabled) {
+    enabled = !!enabled;
+    if (this.followView === enabled) return;
+    this.followView = enabled;
+    if (typeof this.options.onFollowChange === 'function') {
+      this.options.onFollowChange(enabled);
+    }
+  }
+
+  // Avvicina dolcemente la camera all'inquadratura ideale (chiamato a ogni frame)
+  updateFollowCamera() {
+    const fit = this.computeFitTransform();
+    if (!fit) return;
+    const ease = 0.1;
+    // Interpola la scala, poi centra il punto medio del grafo con la scala corrente:
+    // così il centro non "ondeggia" mentre lo zoom converge.
+    this.scale += (fit.scale - this.scale) * ease;
+    const targetX = fit.width / 2 - fit.midX * this.scale;
+    const targetY = fit.height / 2 - fit.midY * this.scale;
+    this.transformX += (targetX - this.transformX) * ease * 1.6;
+    this.transformY += (targetY - this.transformY) * ease * 1.6;
   }
 
   wake(targetAlpha = 0.45) {
@@ -1338,6 +1383,8 @@ class ConceptGraphSimulation {
     this.physics.dynamicIdle = !this.physics.dynamicIdle;
     if (this.physics.dynamicIdle) {
       this.wake(0.01);
+    } else {
+      this.setFollowView(false);
     }
     return this.physics.dynamicIdle;
   }
@@ -1358,10 +1405,11 @@ class ConceptGraphSimulation {
     if (!this.isRunning) return;
 
     this.step();
+    if (this.followView) this.updateFollowCamera();
     this.render();
 
     // Se l'alpha è scesa sotto il minimo e non c'è dragging/pan/dynamicIdle, la simulazione si ferma in idle
-    if (this.alpha <= this.alphaMin && !this.draggedNode && !this.isPanning && !this.physics.dynamicIdle) {
+    if (this.alpha <= this.alphaMin && !this.draggedNode && !this.isPanning && !this.physics.dynamicIdle && !this.followView) {
       this.isRunning = false;
       this.rafId = null;
       return;

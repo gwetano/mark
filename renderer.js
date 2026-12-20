@@ -1177,8 +1177,67 @@ function updateOnlineStatus() {
   const statusIndicator = document.querySelector('.status-indicator');
   const statusText = document.getElementById('connection-text');
   if (!statusIndicator || !statusText) return;
-  if (navigator.onLine) { statusIndicator.classList.remove('offline'); statusText.textContent = 'Online'; }
-  else { statusIndicator.classList.add('offline'); statusText.textContent = 'Offline'; }
+  const online = navigator.onLine;
+  statusIndicator.classList.toggle('offline', !online);
+  statusText.textContent = i18n.t(online ? 'status_online' : 'status_offline');
+  renderConnectionPopover();
+}
+
+// Funzionalità che dipendono dalla rete: alcune librerie (Mermaid, highlight.js)
+// vengono caricate da CDN all'avvio, quindi se l'app è partita offline restano
+// non disponibili finché non viene riavviata, anche se la connessione torna.
+function getNetworkFeatures() {
+  const online = navigator.onLine;
+  const libState = (loaded) => (loaded ? (online ? 'on' : 'cached') : (online ? 'restart' : 'off'));
+  const features = [
+    { key: 'conn_feature_mermaid', state: libState(typeof window.mermaid !== 'undefined') },
+    { key: 'conn_feature_highlight', state: libState(typeof hljs !== 'undefined') },
+    { key: 'conn_feature_collab', state: online ? 'on' : 'off' },
+    { key: 'conn_feature_images', state: online ? 'on' : 'off' },
+    { key: 'conn_feature_updates', state: online ? 'on' : 'off' }
+  ];
+  if (typeof GROQ_API_KEY !== 'undefined' && GROQ_API_KEY) {
+    features.splice(3, 0, { key: 'conn_feature_ai', state: online ? 'on' : 'off' });
+  }
+  return features;
+}
+
+function renderConnectionPopover() {
+  const popover = document.getElementById('connection-popover');
+  if (!popover) return;
+  const online = navigator.onLine;
+  const features = getNetworkFeatures();
+  const allOn = features.every(f => f.state === 'on' || f.state === 'cached');
+  const stateLabel = {
+    on: i18n.t('conn_state_available'),
+    cached: i18n.t('conn_state_available'),
+    off: i18n.t('conn_state_unavailable'),
+    restart: i18n.t('conn_state_restart')
+  };
+  const subtitle = online
+    ? (allOn ? i18n.t('conn_popover_online_all') : i18n.t('conn_popover_online_partial'))
+    : i18n.t('conn_popover_offline');
+
+  popover.innerHTML = `
+    <div class="connection-popover-header">
+      <span class="connection-popover-title">${escapeHtml(i18n.t(online ? 'status_online' : 'status_offline'))}</span>
+    </div>
+    <div class="connection-popover-subtitle">${escapeHtml(subtitle)}</div>
+    <div class="connection-popover-list">
+      ${features.map(f => {
+        const ok = f.state === 'on' || f.state === 'cached';
+        return `
+        <div class="connection-popover-row ${ok ? 'is-on' : 'is-off'}">
+          <span class="connection-popover-icon">${ok
+            ? '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>'
+            : '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>'}</span>
+          <span class="connection-popover-name">${escapeHtml(i18n.t(f.key))}</span>
+          <span class="connection-popover-state">${escapeHtml(stateLabel[f.state])}</span>
+        </div>`;
+      }).join('')}
+    </div>
+    ${online ? '' : `<div class="connection-popover-footer">${escapeHtml(i18n.t('conn_popover_offline_ok'))}</div>`}
+  `;
 }
 
 // Global application state (declared early to prevent any Temporal Dead Zone errors)
@@ -1227,8 +1286,15 @@ window.addEventListener("DOMContentLoaded", () => {
   let lastKnownEditorValue = "";
   let isProgrammaticEdit = false;
 
+  // true se la scheda attiva non è un documento di testo (concept map o PDF)
+  function isNonTextTabActive() {
+    const t = typeof getActiveTab === 'function' ? getActiveTab() : null;
+    return !!(t && (t.isGraph || t.isPdf));
+  }
+
   function executeAction(actionName, fn) {
     if (typeof tabs !== 'undefined' && tabs.length === 0) return;
+    if (isNonTextTabActive()) return;
     const oldVal = editor ? editor.value : '';
     isProgrammaticEdit = true;
     fn();
@@ -1274,6 +1340,12 @@ window.addEventListener("DOMContentLoaded", () => {
   });
 
   updateOnlineStatus();
+  const connectionStatusEl = document.getElementById('connection-status');
+  if (connectionStatusEl) {
+    // Ricalcola al passaggio del mouse: le librerie da CDN possono caricarsi dopo l'avvio
+    connectionStatusEl.addEventListener('mouseenter', renderConnectionPopover);
+    connectionStatusEl.addEventListener('focus', renderConnectionPopover);
+  }
 
   // --- Query DOM principali
   const editor = document.getElementById("editor");
@@ -1338,34 +1410,49 @@ window.addEventListener("DOMContentLoaded", () => {
   const viewContainer = document.getElementById("container"); // To toggle split/solo views
   
   let previousViewClass = "split-view";
+  // true se entrando in lettura abbiamo forzato l'anteprima (va ripristinata all'uscita)
+  let readingModeSwitchedView = false;
+  // Scheda su cui è stata applicata la modalità lettura
+  let readingModeTabId = null;
   isReadingMode = false;
 
-  function setReadingMode(active) {
+  function setReadingMode(active, opts = {}) {
+    active = !!active;
+    if (active === isReadingMode) return;
     isReadingMode = active;
+    readingModeTabId = active ? activeTabId : null;
     document.body.classList.toggle('reading-mode-active', active);
+    ipcRenderer.send('reading-mode-changed', active);
 
     const activeTab = typeof getActiveTab === 'function' ? getActiveTab() : null;
     const isPdfActive = !!(activeTab && activeTab.isPdf);
+    // Concept map e visual mode restano interattive: si nasconde solo l'interfaccia intorno
+    const isGraphActive = !!(activeTab && activeTab.isGraph);
+    const isVisualActive = !isGraphActive && !isPdfActive && typeof isVisualModeActive !== 'undefined' && isVisualModeActive;
+    const keepCurrentView = isGraphActive || isVisualActive;
+    document.body.classList.toggle('reading-mode-graph', active && isGraphActive);
+    document.body.classList.toggle('reading-mode-visual', active && isVisualActive);
     const pdfViewerEl = document.getElementById("pdf-viewer-container");
 
     if (active) {
       if (typeof stopTypewriterEffect === 'function') stopTypewriterEffect();
       if (navbar) navbar.classList.add('reading-mode-active');
-      if (footer) footer.style.display = 'none';
       if (explorerPanel) explorerPanel.classList.add('hidden');
       if (explorerResizer) explorerResizer.classList.add('hidden');
       updateExplorerToggleBtn();
       if (tabsBar) tabsBar.classList.add('hidden');
       if (emptyState) emptyState.classList.add('hidden');
 
+      readingModeSwitchedView = false;
       if (isPdfActive) {
         if (viewContainer) viewContainer.classList.add('hidden');
         if (pdfViewerEl) pdfViewerEl.classList.remove('hidden');
-      } else {
+      } else if (!keepCurrentView) {
         if (viewContainer) {
           previousViewClass = viewContainer.className || "split-view";
           viewContainer.className = "solo-preview";
           viewContainer.classList.remove('hidden');
+          readingModeSwitchedView = true;
         }
         if (pdfViewerEl) pdfViewerEl.classList.add('hidden');
       }
@@ -1377,7 +1464,7 @@ window.addEventListener("DOMContentLoaded", () => {
       }
       const settingsModal = document.getElementById('settings-modal');
       if (settingsModal) settingsModal.classList.add('hidden');
-      if (readingModePopup) {
+      if (readingModePopup && !opts.silent) {
         readingModePopup.classList.add('visible');
         setTimeout(() => {
           readingModePopup.classList.remove('visible');
@@ -1386,7 +1473,8 @@ window.addEventListener("DOMContentLoaded", () => {
       refreshSearchIfOpen();
     } else {
       if (navbar) navbar.classList.remove('reading-mode-active');
-      if (footer) footer.style.display = 'flex';
+      setReadingReveal('top', false);
+      setReadingReveal('bottom', false);
       if (tabsBar && tabs.length > 0) tabsBar.classList.remove('hidden');
       if (emptyState && tabs.length === 0) emptyState.classList.remove('hidden');
       updateExplorerToggleBtn();
@@ -1394,21 +1482,23 @@ window.addEventListener("DOMContentLoaded", () => {
       if (isPdfActive) {
         if (viewContainer) viewContainer.classList.add('hidden');
         if (pdfViewerEl) pdfViewerEl.classList.remove('hidden');
-      } else {
+      } else if (readingModeSwitchedView) {
         if (viewContainer) {
           viewContainer.className = previousViewClass;
           viewContainer.classList.remove('hidden');
         }
         if (pdfViewerEl) pdfViewerEl.classList.add('hidden');
       }
+      readingModeSwitchedView = false;
 
-      if (appContainer) {
-        appContainer.style.marginTop = '55px';
-        appContainer.style.marginBottom = '35px';
-        appContainer.style.height = 'calc(100% - 55px - 35px)';
+      if (appContainer && !opts.silent) {
+        // Torna ai valori del CSS (che tengono conto anche dell'altezza della titlebar)
+        appContainer.style.marginTop = '';
+        appContainer.style.marginBottom = '';
+        appContainer.style.height = '';
       }
       refreshSearchIfOpen();
-      if (!isPdfActive && editor && editor.value.length === 0 && typeof startTypewriterEffect === 'function') {
+      if (!isPdfActive && !isGraphActive && !isVisualActive && editor && editor.value.length === 0 && typeof startTypewriterEffect === 'function') {
         startTypewriterEffect();
       }
     }
@@ -1416,10 +1506,87 @@ window.addEventListener("DOMContentLoaded", () => {
     if (isPdfActive && typeof updatePdfToolbarUI === 'function') {
       updatePdfToolbarUI(activeTab);
     }
+    // Il canvas della mappa cambia dimensione: ricalcola
+    if (isGraphActive && typeof conceptMapSim !== 'undefined' && conceptMapSim) {
+      requestAnimationFrame(() => conceptMapSim.resize());
+    }
   }
 
+  // Esce e rientra senza effetti visibili, applicando la vista preferita alla nuova scheda
+  function reapplyReadingModeForActiveTab() {
+    if (!isReadingMode) return;
+    const revealTop = document.body.classList.contains('reading-reveal-top');
+    const revealBottom = document.body.classList.contains('reading-reveal-bottom');
+    setReadingMode(false, { silent: true });
+    const tab = typeof getActiveTab === 'function' ? getActiveTab() : null;
+    if (tab && !tab.isGraph && !tab.isPdf) {
+      viewModeAutoApplyPending = false;
+      if (getPreferredViewMode() === 'visual' && !isVisualModeActive && canUseVisualMode()) {
+        setVisualMode(true);
+      }
+    }
+    setReadingMode(true, { silent: true });
+    if (revealTop) document.body.classList.add('reading-reveal-top');
+    if (revealBottom) document.body.classList.add('reading-reveal-bottom');
+  }
+
+  ipcRenderer.on('toggle-reading-mode', () => setReadingMode(!isReadingMode));
+
+  // In modalità lettura navbar e footbar ricompaiono avvicinando il puntatore al bordo
+  // in alto o in basso, e spariscono di nuovo quando ci si allontana.
+  // Nota: la fascia trascinabile in alto non riceve eventi del mouse, quindi la zona
+  // di attivazione superiore parte appena sotto di essa.
+  const READING_REVEAL_TOP_ZONE = 40;
+  const READING_REVEAL_BOTTOM_ZONE = 12;
+  const READING_REVEAL_MARGIN = 24;
+  const readingRevealTimers = { top: null, bottom: null };
+
+  function setReadingReveal(edge, visible) {
+    clearTimeout(readingRevealTimers[edge]);
+    readingRevealTimers[edge] = null;
+    document.body.classList.toggle(edge === 'top' ? 'reading-reveal-top' : 'reading-reveal-bottom', !!visible);
+  }
+
+  function scheduleReadingHide(edge) {
+    if (readingRevealTimers[edge]) return;
+    readingRevealTimers[edge] = setTimeout(() => {
+      readingRevealTimers[edge] = null;
+      document.body.classList.remove(edge === 'top' ? 'reading-reveal-top' : 'reading-reveal-bottom');
+    }, 220);
+  }
+
+  document.addEventListener('mousemove', (e) => {
+    if (!isReadingMode) return;
+    const y = e.clientY;
+    const h = window.innerHeight;
+    const body = document.body;
+
+    // --- Navbar (alto)
+    const navRect = navbar ? navbar.getBoundingClientRect() : null;
+    const navDropdownOpen = !!(navbar && navbar.querySelector('.dropdown.open'));
+    if (y <= READING_REVEAL_TOP_ZONE) {
+      setReadingReveal('top', true);
+    } else if (body.classList.contains('reading-reveal-top')) {
+      const navBottom = navRect ? navRect.bottom : 55;
+      const overNav = navbar && navbar.contains(e.target);
+      if (!overNav && !navDropdownOpen && y > navBottom + READING_REVEAL_MARGIN) scheduleReadingHide('top');
+      else setReadingReveal('top', true);
+    }
+
+    // --- Footbar (basso)
+    const footerTop = footer ? footer.getBoundingClientRect().top : h - 35;
+    if (y >= h - READING_REVEAL_BOTTOM_ZONE) {
+      setReadingReveal('bottom', true);
+    } else if (body.classList.contains('reading-reveal-bottom')) {
+      const overFooter = footer && footer.contains(e.target);
+      if (!overFooter && y < footerTop - READING_REVEAL_MARGIN) scheduleReadingHide('bottom');
+      else setReadingReveal('bottom', true);
+    }
+  });
+
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && isReadingMode) {
+    // Esc esce dalla lettura solo se non è già stato usato (autocomplete, blocchi, ricerca...)
+    if (e.key === "Escape" && isReadingMode && !e.defaultPrevented) {
       setReadingMode(false);
     }
   });
@@ -1797,6 +1964,8 @@ window.addEventListener("DOMContentLoaded", () => {
 
   // ===== DIRTY FLAG =====
   const setDirty = (dirty) => {
+    // Concept map e PDF non si modificano dall'editor: non diventano mai "da salvare"
+    if (dirty && isNonTextTabActive()) return;
     isDirty = dirty;
     if (title) title.textContent = "";
     const activeTab = typeof getActiveTab === 'function' ? getActiveTab() : null;
@@ -5805,6 +5974,23 @@ window.addEventListener("DOMContentLoaded", () => {
       btnConceptMapEl.classList.toggle('active', isGraphActive);
     }
 
+    // Pulsanti di formattazione disattivati quando non c'è un documento di testo
+    const toolbarEl = document.getElementById("toolbar");
+    if (toolbarEl) {
+      const toolbarOff = !hasTabs || isNonEditorActive;
+      toolbarEl.classList.toggle('toolbar-disabled', toolbarOff);
+      toolbarEl.querySelectorAll('button').forEach(b => { b.disabled = toolbarOff; });
+      if (toolbarOff) toolbarEl.querySelectorAll('.dropdown.open').forEach(d => d.classList.remove('open'));
+    }
+
+    // In modalità lettura, cambiando scheda (es. da concept map a una nota)
+    // la modalità va riapplicata al nuovo tipo di contenuto
+    if (isReadingMode && readingModeTabId !== activeTabId) {
+      queueMicrotask(() => {
+        if (isReadingMode && readingModeTabId !== activeTabId) reapplyReadingModeForActiveTab();
+      });
+    }
+
     const workspaceViewport = document.getElementById("workspace-viewport");
     const pdfViewerEl = document.getElementById("pdf-viewer-container");
     const conceptMapEl = document.getElementById("concept-map-container");
@@ -8018,6 +8204,7 @@ window.addEventListener("DOMContentLoaded", () => {
   function applyLanguage(lang) {
     i18n.setLanguage(lang);
     localStorage.setItem("mark.lang", lang);
+    updateOnlineStatus();
 
     const footerLangDisplay = document.getElementById("footer-lang-display");
     if (footerLangDisplay) {
@@ -9126,6 +9313,10 @@ window.addEventListener("DOMContentLoaded", () => {
         onSelectionChange: (selectedIds) => {
           updateConceptMapSelectionBanner(selectedIds);
         },
+        onFollowChange: (following) => {
+          const btnFitEl = document.getElementById('btn-graph-fit');
+          if (btnFitEl) btnFitEl.classList.toggle('active', following);
+        },
         onGraphDataChange: () => {
           saveConceptMapGraphData();
           updateConceptMapFooter();
@@ -9469,6 +9660,12 @@ window.addEventListener("DOMContentLoaded", () => {
       }));
     }
 
+    if (menu.items.length > 0) menu.append(new MenuItem({ type: 'separator' }));
+    menu.append(new MenuItem({
+      label: isReadingMode ? (i18n.t('exit_reading_mode') || 'Disattiva modalità lettura') : (i18n.t('view_reading_mode') || 'Modalità lettura'),
+      click: () => setReadingMode(!isReadingMode)
+    }));
+
     menu.popup({ window: getCurrentWindow() });
   }
 
@@ -9476,57 +9673,63 @@ window.addEventListener("DOMContentLoaded", () => {
     const banner = document.getElementById('concept-map-filter-banner');
     if (!banner) return;
 
+    const resetLabel = i18n.t('concept_map_filter_reset');
+    const closeIcon = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
+
     if (depthFilter) {
       banner.classList.remove('hidden');
+      const hint = i18n.t(depthFilter.depth === 1 ? 'concept_map_filter_depth_hint_one' : 'concept_map_filter_depth_hint', { depth: depthFilter.depth });
       banner.innerHTML = `
-        <span class="filter-banner-title" title="${escapeHtml(depthFilter.focusNodeName)}">${escapeHtml(depthFilter.focusNodeName)}</span>
-        <div class="filter-banner-depth-group">
-          ${[1, 2, 3].map(d => `
-            <button type="button" class="filter-banner-depth-btn ${d === depthFilter.depth ? 'active' : ''}" data-depth="${d}">${d}</button>
-          `).join('')}
+        <div class="cm-filter-text">
+          <span class="cm-filter-caption">${escapeHtml(i18n.t('concept_map_filter_focus'))}</span>
+          <span class="cm-filter-name" title="${escapeHtml(depthFilter.focusNodeName)}">${escapeHtml(depthFilter.focusNodeName)}</span>
         </div>
-        <button type="button" class="filter-banner-close-btn" title="${escapeHtml(i18n.t('concept_map_ctx_show_all') || 'Reimposta')}">&times;</button>
+        <span class="cm-filter-sep"></span>
+        <div class="cm-filter-depth">
+          <span class="cm-filter-caption">${escapeHtml(i18n.t('concept_map_filter_depth'))}</span>
+          <div class="cm-segmented" role="radiogroup">
+            ${[1, 2, 3, 4].map(d => `
+              <button type="button" role="radio" aria-checked="${d === depthFilter.depth}" class="cm-segmented-btn ${d === depthFilter.depth ? 'active' : ''}" data-depth="${d}" title="${escapeHtml(i18n.t(d === 1 ? 'concept_map_filter_depth_hint_one' : 'concept_map_filter_depth_hint', { depth: d }))}">${d}</button>
+            `).join('')}
+          </div>
+        </div>
+        <span class="cm-filter-sep"></span>
+        <button type="button" class="cm-filter-reset" title="${escapeHtml(i18n.t('concept_map_ctx_show_all'))}">${closeIcon}<span>${escapeHtml(resetLabel)}</span></button>
       `;
+      banner.setAttribute('title', hint);
 
-      banner.querySelectorAll('.filter-banner-depth-btn').forEach(btn => {
+      banner.querySelectorAll('.cm-segmented-btn').forEach(btn => {
         btn.addEventListener('click', () => {
           const depth = Number(btn.dataset.depth);
-          if (conceptMapSim) {
+          if (conceptMapSim && depth !== depthFilter.depth) {
             conceptMapSim.filterByDepth(depthFilter.focusNodeId, depth);
           }
         });
       });
-
-      const closeBtn = banner.querySelector('.filter-banner-close-btn');
-      if (closeBtn) {
-        closeBtn.addEventListener('click', () => {
-          if (conceptMapSim) conceptMapSim.resetNodeVisibility();
-        });
-      }
     } else if (hiddenNodeIds && hiddenNodeIds.size > 0) {
       banner.classList.remove('hidden');
+      banner.removeAttribute('title');
       const count = hiddenNodeIds.size;
       banner.innerHTML = `
-        <span class="filter-banner-title">${count} ${count === 1 ? 'nodo nascosto' : 'nodi nascosti'}</span>
-        <button type="button" class="filter-banner-depth-btn" id="btn-banner-unhide-all">Mostra tutti</button>
-        <button type="button" class="filter-banner-close-btn">&times;</button>
+        <div class="cm-filter-text">
+          <span class="cm-filter-caption">${escapeHtml(i18n.t('concept_map_filter_hidden_caption'))}</span>
+          <span class="cm-filter-name">${escapeHtml(i18n.t(count === 1 ? 'concept_map_filter_hidden_one' : 'concept_map_filter_hidden_many', { count }))}</span>
+        </div>
+        <span class="cm-filter-sep"></span>
+        <button type="button" class="cm-filter-reset">${closeIcon}<span>${escapeHtml(i18n.t('concept_map_filter_show_all'))}</span></button>
       `;
-
-      const unhideBtn = banner.querySelector('#btn-banner-unhide-all');
-      if (unhideBtn) {
-        unhideBtn.addEventListener('click', () => {
-          if (conceptMapSim) conceptMapSim.resetNodeVisibility();
-        });
-      }
-      const closeBtn = banner.querySelector('.filter-banner-close-btn');
-      if (closeBtn) {
-        closeBtn.addEventListener('click', () => {
-          if (conceptMapSim) conceptMapSim.resetNodeVisibility();
-        });
-      }
     } else {
       banner.classList.add('hidden');
+      banner.removeAttribute('title');
       banner.innerHTML = '';
+      return;
+    }
+
+    const resetBtn = banner.querySelector('.cm-filter-reset');
+    if (resetBtn) {
+      resetBtn.addEventListener('click', () => {
+        if (conceptMapSim) conceptMapSim.resetNodeVisibility();
+      });
     }
   }
 
@@ -9538,7 +9741,7 @@ window.addEventListener("DOMContentLoaded", () => {
       const count = selectedIds.length;
       const label = (i18n.t('concept_map_connect_selected') || 'Collega nodi ({count})').replace('{count}', count);
       banner.innerHTML = `
-        <span>${count} nodi selezionati</span>
+        <span>${escapeHtml(i18n.t('concept_map_selected_count', { count }))}</span>
         <button type="button" class="selection-banner-action-btn" id="btn-banner-connect">${escapeHtml(label)}</button>
         <button type="button" class="filter-banner-close-btn" id="btn-banner-clear-sel" title="${escapeHtml(i18n.t('concept_map_selection_cancel') || 'Annulla')}">&times;</button>
       `;
@@ -9886,7 +10089,7 @@ window.addEventListener("DOMContentLoaded", () => {
 
     if (btnFit) {
       btnFit.addEventListener('click', () => {
-        if (conceptMapSim) conceptMapSim.fitToView();
+        if (conceptMapSim) conceptMapSim.fitAndFollow();
       });
     }
 

@@ -1425,6 +1425,132 @@ code {
   background-color: #f44336;
 }
 
+/* ====== CONNECTION STATUS POPOVER ====== */
+.connection-status {
+  position: relative;
+  cursor: default;
+  outline: none;
+}
+
+.connection-popover {
+  position: absolute;
+  right: -8px;
+  bottom: calc(100% + 10px);
+  width: 300px;
+  background-color: var(--editor-bg);
+  border: 1px solid var(--explorer-border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+  padding: 10px 10px 8px;
+  box-sizing: border-box;
+  font-family: var(--font-family);
+  font-size: 12px;
+  color: var(--fg);
+  z-index: 10000;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(4px);
+  transition: opacity 0.15s ease, transform 0.15s ease, visibility 0.15s;
+  pointer-events: none;
+  user-select: none;
+}
+
+.connection-status:hover .connection-popover,
+.connection-status:focus-visible .connection-popover {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+  transition-delay: 0.15s;
+}
+
+.connection-popover-header {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 4px;
+}
+
+.connection-popover-title {
+  font-weight: 600;
+  font-size: 12px;
+}
+
+.connection-popover-subtitle {
+  font-size: 11px;
+  opacity: 0.6;
+  padding: 3px 4px 8px;
+  line-height: 1.35;
+  border-bottom: 1px solid var(--explorer-border);
+}
+
+.connection-popover-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding-top: 6px;
+}
+
+.connection-popover-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px;
+  border-radius: 4px;
+  font-size: 12px;
+}
+
+.connection-popover-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.connection-popover-row.is-on .connection-popover-icon {
+  color: #4CAF50;
+  background-color: rgba(76, 175, 80, 0.12);
+}
+
+.connection-popover-row.is-off .connection-popover-icon {
+  color: #f44336;
+  background-color: rgba(244, 67, 54, 0.12);
+}
+
+.connection-popover-name {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.connection-popover-row.is-off .connection-popover-name {
+  opacity: 0.55;
+}
+
+.connection-popover-state {
+  font-size: 10px;
+  opacity: 0.5;
+  white-space: nowrap;
+}
+
+.connection-popover-row.is-off .connection-popover-state {
+  color: #f44336;
+  opacity: 0.85;
+}
+
+.connection-popover-footer {
+  margin-top: 6px;
+  padding: 8px 4px 2px;
+  border-top: 1px solid var(--explorer-border);
+  font-size: 11px;
+  line-height: 1.4;
+  opacity: 0.6;
+}
+
 
 body.dark {
   --editor-bg: #1f1f1f;
@@ -6972,6 +7098,11 @@ body.dark .search-suggestion-pill.active {
   opacity: 1;
 }
 
+/* "Centra" attivo = la camera sta seguendo il grafo in movimento */
+#btn-graph-fit.active {
+  opacity: 1;
+}
+
 #btn-graph-physics-toggle.active {
   color: var(--fg) !important;
   opacity: 0.9;
@@ -7345,66 +7476,164 @@ body.dark .ios-slider-card {
   font-family: var(--font-family);
 }
 
-/* Active Depth / Hidden Filter Banner */
-.concept-map-filter-banner {
+/* Bottom dock: filtro attivo + selezione, centrati in basso sopra il canvas */
+.concept-map-bottom-dock {
   position: absolute;
-  top: 10px;
-  left: 12px;
-  display: inline-flex;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
   align-items: center;
   gap: 8px;
-  background-color: var(--editor-bg);
+  z-index: 32;
+  pointer-events: none;
+  max-width: calc(100% - 40px);
+}
+
+.concept-map-bottom-dock > * {
+  pointer-events: auto;
+}
+
+/* Active Depth / Hidden Filter card */
+.concept-map-filter-banner {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
+  box-sizing: border-box;
+  background-color: var(--explorer-bg);
   border: 1px solid var(--explorer-border);
-  border-radius: 18px;
-  padding: 3px 10px;
-  font-size: 11px;
+  border-radius: 8px;
+  padding: 6px 6px 6px 12px;
+  font-size: 12px;
   color: var(--fg);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
-  z-index: 20;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
   user-select: none;
+  animation: bannerSlideUp 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes bannerSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 .concept-map-filter-banner.hidden {
   display: none !important;
 }
 
-.filter-banner-title {
+.cm-filter-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.2;
+}
+
+.cm-filter-caption {
+  font-size: 10px;
+  opacity: 0.55;
+  white-space: nowrap;
+}
+
+.cm-filter-name {
   font-weight: 600;
-  color: #3b82f6;
-  max-width: 150px;
+  font-size: 12px;
+  max-width: 200px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.filter-banner-depth-group {
+.cm-filter-sep {
+  width: 1px;
+  align-self: stretch;
+  margin: 2px 0;
+  background-color: var(--explorer-border);
+  flex-shrink: 0;
+}
+
+.cm-filter-depth {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 8px;
 }
 
-.filter-banner-depth-btn {
-  background: transparent;
+/* Segmented control (stile macOS) */
+.cm-segmented {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  gap: 2px;
+  border-radius: 6px;
+  background-color: var(--code-bg);
   border: 1px solid var(--explorer-border);
-  color: var(--fg);
+}
+
+body.dark .cm-segmented {
+  background-color: rgba(255, 255, 255, 0.05);
+}
+
+.cm-segmented-btn {
+  min-width: 24px;
+  height: 20px;
+  padding: 0 6px;
+  border: none;
   border-radius: 4px;
-  padding: 1px 5px;
-  font-size: 10px;
+  background: transparent;
+  color: var(--fg);
+  opacity: 0.65;
+  font-size: 11px;
+  font-weight: 500;
   cursor: pointer;
-  line-height: 1.2;
-  transition: all 0.12s;
+  transition: background-color 0.12s ease, color 0.12s ease, opacity 0.12s ease, box-shadow 0.12s ease;
 }
 
-.filter-banner-depth-btn:hover {
-  border-color: #3b82f6;
+.cm-segmented-btn:hover {
+  opacity: 1;
+  background-color: var(--explorer-hover);
+}
+
+.cm-segmented-btn.active {
+  opacity: 1;
+  background-color: var(--editor-bg);
   color: #3b82f6;
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
 }
 
-.filter-banner-depth-btn.active {
-  background-color: #3b82f6;
-  border-color: #3b82f6;
-  color: #ffffff;
-  font-weight: 600;
+body.dark .cm-segmented-btn.active {
+  background-color: #3a3a3c;
+  color: #58a6ff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+
+.cm-filter-reset {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg);
+  opacity: 0.75;
+  font-size: 11px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.12s ease, color 0.12s ease, opacity 0.12s ease;
+}
+
+.cm-filter-reset:hover {
+  opacity: 1;
+  background-color: rgba(239, 68, 68, 0.1);
+  color: #ef4444;
 }
 
 .filter-banner-close-btn {
@@ -7428,9 +7657,6 @@ body.dark .ios-slider-card {
 
 /* Selection Banner for connecting nodes */
 .concept-map-selection-banner {
-  position: absolute;
-  top: 10px;
-  right: 12px;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -7443,7 +7669,7 @@ body.dark .ios-slider-card {
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
   z-index: 20;
   user-select: none;
-  animation: bannerSlideDown 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: bannerSlideUp 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 @keyframes bannerSlideDown {
@@ -7811,3 +8037,78 @@ body.dark .mark-project-folder-box {
 }
 
 
+
+/* ====== READING MODE: CONCEPT MAP & VISUAL MODE ======
+   Restano interattive: si nasconde solo l'interfaccia intorno (navbar, tab, footer). */
+
+/* Concept map: ricerca e azioni laterali sotto la fascia trascinabile in alto
+   (e lontane dai semafori della finestra su macOS) */
+body.reading-mode-graph .concept-map-search-box {
+  top: 44px;
+}
+
+body.reading-mode-graph .concept-map-floating-actions {
+  top: 42px;
+}
+
+body.reading-mode-graph .concept-map-physics-panel {
+  top: 80px;
+  max-height: calc(100% - 94px);
+}
+
+/* Visual mode: si continua a scrivere, con più respiro in alto */
+body.reading-mode-visual #visual-editor {
+  padding-top: 70px !important;
+}
+
+body.reading-mode-visual .preview-export-widget {
+  display: none !important;
+}
+
+/* ====== READING MODE: NAVBAR / FOOTBAR A COMPARSA ======
+   Nascoste di default, ricompaiono avvicinando il puntatore al bordo. */
+#navbar.reading-mode-active {
+  transition: opacity 0.22s ease, height 0.22s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.22s ease;
+}
+
+/* "translate" (non "transform") per non annullare la centratura dei gruppi della navbar */
+#navbar.reading-mode-active > * {
+  translate: 0 -6px;
+  transition: translate 0.26s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+body.reading-reveal-top #navbar.reading-mode-active {
+  opacity: 1 !important;
+  height: 55px !important;
+  background-color: var(--explorer-bg) !important;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06);
+}
+
+body.reading-reveal-top #navbar.reading-mode-active > * {
+  translate: 0 0;
+}
+
+body.reading-reveal-top #navbar.reading-mode-active * {
+  pointer-events: auto !important;
+}
+
+body.reading-mode-active #footer {
+  opacity: 0;
+  transform: translateY(100%);
+  pointer-events: none;
+  transition: opacity 0.22s ease, transform 0.26s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.22s ease;
+}
+
+body.reading-mode-active.reading-reveal-bottom #footer {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+  box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.06);
+}
+
+/* Formattazione non disponibile su concept map / PDF */
+#toolbar.toolbar-disabled button {
+  opacity: 0.28 !important;
+  cursor: default !important;
+  pointer-events: none !important;
+}
