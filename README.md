@@ -43,7 +43,7 @@ Most editors are too heavy and want your data in their cloud. Mark opens folders
 - **Folder explorer** with tabs: open a folder and move between notes
 - **Concept map**: a graph of the notes in a folder, linked by shared tags (`[[tag]]`) and headings. Search, filter by depth, hide nodes, add or remove links by hand
 - **PDF viewer**: open PDF files in a tab next to your notes
-- **Import**: convert PDF, Word, PowerPoint, Excel and HTML files to Markdown
+- **Import**: convert PDF, Word, PowerPoint and HTML files to Markdown
 
 **Export**
 - **PDF**: page size, margins, font, alignment, page numbers and a clickable table of contents, with a live preview before saving

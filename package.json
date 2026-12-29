@@ -19,7 +19,7 @@
     },
     "dependencies": {
         "@electron/remote": "^2.1.2",
-        "build": "^0.1.4",
+        "dompurify": "^3.5.2",
         "electron-updater": "^6.8.9",
         "markitdown-js": "^0.0.14",
         "pdf-lib": "^1.17.1",

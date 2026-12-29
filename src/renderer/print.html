@@ -4,6 +4,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <!-- Solo lo script di questa pagina può essere eseguito: blocca script e handler presenti nel contenuto -->
+  <meta http-equiv="Content-Security-Policy" content="script-src 'nonce-mark-print'; object-src 'none'; base-uri 'none'">
   <title>Print</title>
   <link rel="stylesheet" href="../../vendor/katex/katex.min.css">
   <link rel="stylesheet" href="../../vendor/katex/katex-fonts.css">
@@ -701,8 +703,14 @@
 <body>
   <div id="content" class="markdown-body"></div>
 
-  <script>
+  <script nonce="mark-print">
     const { ipcRenderer } = require('electron');
+
+    function escapeHtml(text) {
+      const el = document.createElement('span');
+      el.textContent = text;
+      return el.innerHTML;
+    }
 
     function processMdImage(html) {
       const tempDiv = document.createElement('div');
@@ -775,7 +783,7 @@
 
       headings.forEach((heading, index) => {
         const level = parseInt(heading.tagName.substring(1));
-        const title = heading.textContent;
+        const title = escapeHtml(heading.textContent);
         const anchor = `heading-${index}`;
 
         heading.id = anchor;

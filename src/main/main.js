@@ -1,8 +1,9 @@
-const { app, BrowserWindow, Menu, MenuItem, dialog, clipboard, ipcMain } = require("electron");
+const { app, BrowserWindow, Menu, MenuItem, dialog, clipboard, ipcMain, shell } = require("electron");
 const path = require("path");
 const fs = require("fs");
 const remoteMain = require("@electron/remote/main");
 const { autoUpdater } = require("electron-updater");
+const { IMPORT_EXTENSIONS, convertDocumentToMarkdown } = require("../shared/import-document.js");
 const i18n = require("../shared/i18n.js");
 
 let win;
@@ -357,21 +358,18 @@ function buildApplicationMenu() {
           accelerator: "CmdOrCtrl+Alt+I",
           click: async () => {
             const result = await dialog.showOpenDialog(win, {
-              filters: [{ name: "Documenti supportati", extensions: ["pdf", "docx", "pptx", "html", "xlsx"] }],
+              filters: [{ name: "Documenti supportati", extensions: IMPORT_EXTENSIONS }],
               properties: ["openFile"]
             });
 
             if (!result.canceled && result.filePaths.length > 0) {
               const filePath = result.filePaths[0];
               try {
-                // Caricamento asincrono per non bloccare l'app
-                const Markitdown = require("markitdown-js").default;
-                const md = new Markitdown();
-                const output = await md.convert(filePath);
+                const markdown = await convertDocumentToMarkdown(filePath);
                 
                 // Passiamo il testo convertito al tuo editor simulando un nuovo file
                 const targetPath = filePath.replace(/\.[^/.]+$/, "") + ".md";
-                win.webContents.send("load-md", targetPath, output.textContent || output);
+                win.webContents.send("load-md", targetPath, markdown);
               } catch (err) {
                 dialog.showErrorBox(i18n.t("dialog_import_error_title"), i18n.t("dialog_import_error_message", { msg: err.message }));
               }
@@ -542,6 +540,22 @@ function buildApplicationMenu() {
   ]);
   Menu.setApplicationMenu(menu);
 }
+
+// Le finestre hanno accesso a Node, quindi non devono mai caricare altre pagine:
+// i link web si aprono nel browser, il resto viene bloccato.
+app.on('web-contents-created', (_event, contents) => {
+  const openInBrowser = (url) => {
+    if (/^https?:\/\//i.test(url)) shell.openExternal(url);
+  };
+  contents.on('will-navigate', (event, url) => {
+    event.preventDefault();
+    openInBrowser(url);
+  });
+  contents.setWindowOpenHandler(({ url }) => {
+    openInBrowser(url);
+    return { action: 'deny' };
+  });
+});
 
 function createPrintWindow() {
   printWin = new BrowserWindow({

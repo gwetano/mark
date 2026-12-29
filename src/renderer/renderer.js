@@ -31,6 +31,8 @@ const {
   getCollabState
 } = require("./collaboration.js");
 const { buildExportHtml } = require("./html-export.js");
+const { IMPORT_EXTENSIONS, convertDocumentToMarkdown } = require("../shared/import-document.js");
+const { sanitizeHtml, isTrustedKatexCommand } = require("../shared/sanitize-html.js");
 const conceptMapModule = require("./concept-map.js");
 
 let pdfjsLib = null;
@@ -582,7 +584,7 @@ function processMath(markdown) {
       const rendered = k.renderToString(trimmed, {
         displayMode: true,
         throwOnError: false,
-        trust: true,
+        trust: isTrustedKatexCommand,
         output: 'html',
         macros: { "\\eqref": "\\href{#1}{}" }
       });
@@ -603,7 +605,7 @@ function processMath(markdown) {
       const rendered = k.renderToString(trimmed, {
         displayMode: false,
         throwOnError: false,
-        trust: true,
+        trust: isTrustedKatexCommand,
         output: 'html',
         macros: { "\\eqref": "\\href{#1}{}" }
       });
@@ -2371,7 +2373,7 @@ window.addEventListener("DOMContentLoaded", () => {
     }
     assignSourceLines(tokens, 1);
 
-    let html = marked.parser(tokens);
+    const html = sanitizeHtml(marked.parser(tokens));
 
     preview.innerHTML = html;
     processCalloutAlerts(preview);
@@ -2547,7 +2549,7 @@ window.addEventListener("DOMContentLoaded", () => {
             { left: "$$", right: "$$", display: true },
             { left: "$", right: "$", display: false }
           ],
-          throwOnError: false, output: 'html', trust: true,
+          throwOnError: false, output: 'html', trust: isTrustedKatexCommand,
           macros: { "\\eqref": "\\href{#1}{}" }
         });
       } catch (_) {}
@@ -10470,17 +10472,15 @@ window.addEventListener("DOMContentLoaded", () => {
           case 'import-doc':
             try {
               const result = await dialog.showOpenDialog({
-                filters: [{ name: "Documenti supportati", extensions: ["pdf", "docx", "pptx", "html", "xlsx"] }],
+                filters: [{ name: "Documenti supportati", extensions: IMPORT_EXTENSIONS }],
                 properties: ["openFile"]
               });
               if (!result.canceled && result.filePaths.length > 0) {
                 const filePath = result.filePaths[0];
-                const Markitdown = require("markitdown-js").default;
-                const md = new Markitdown();
-                const output = await md.convert(filePath);
+                const markdown = await convertDocumentToMarkdown(filePath);
                 const targetPath = filePath.replace(/\.[^/.]+$/, "") + ".md";
                 if (typeof openFileInTab === 'function') {
-                  openFileInTab(targetPath, output.textContent || output);
+                  openFileInTab(targetPath, markdown);
                 }
               }
             } catch (err) {
@@ -11361,7 +11361,7 @@ window.addEventListener("DOMContentLoaded", () => {
       const rendered = k.renderToString(trimmed, {
         displayMode: true,
         throwOnError: false,
-        trust: true,
+        trust: isTrustedKatexCommand,
         output: 'html'
       });
       return `<div class="katex-display-container">${rendered}</div>`;
@@ -11378,7 +11378,7 @@ window.addEventListener("DOMContentLoaded", () => {
       return k.renderToString(trimmed, {
         displayMode: false,
         throwOnError: false,
-        trust: true,
+        trust: isTrustedKatexCommand,
         output: 'html'
       });
     } catch (_) {
@@ -11971,7 +11971,7 @@ window.addEventListener("DOMContentLoaded", () => {
       html = raw || '';
     }
     const tpl = document.createElement('template');
-    tpl.innerHTML = html;
+    tpl.innerHTML = sanitizeHtml(html);
     sanitizeVeHtmlFragment(tpl.content);
     const wrapper = document.createElement('div');
     wrapper.appendChild(tpl.content);
@@ -12025,7 +12025,7 @@ window.addEventListener("DOMContentLoaded", () => {
 
   function renderVeVoidHtml(rawTag) {
     const tpl = document.createElement('template');
-    tpl.innerHTML = rawTag;
+    tpl.innerHTML = sanitizeHtml(rawTag);
     sanitizeVeHtmlFragment(tpl.content);
     const wrapper = document.createElement('span');
     wrapper.appendChild(tpl.content);
