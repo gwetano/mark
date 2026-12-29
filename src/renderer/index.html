@@ -486,10 +486,13 @@
 
             <!-- CENTERED FLOATING SEARCH BOX -->
             <div class="concept-map-search-box">
-              <input type="text" id="concept-map-search-input" data-i18n-placeholder="concept_map_search_placeholder" placeholder="Cerca nota o tag..." spellcheck="false" autocomplete="off" />
+              <input type="text" id="concept-map-search-input" data-i18n-placeholder="concept_map_search_placeholder" placeholder="Cerca tag, titoli, testo..." spellcheck="false" autocomplete="off" />
               <div id="concept-map-search-shortcut" class="concept-map-search-shortcut">
                 <kbd class="concept-map-search-key">⌘</kbd><kbd class="concept-map-search-key">F</kbd>
               </div>
+              <button type="button" id="concept-map-search-clear" class="concept-map-search-clear" data-i18n-title="concept_map_search_clear" title="Svuota" tabindex="-1">
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 5l14 14M19 5L5 19"/></svg>
+              </button>
               <div id="concept-map-search-suggestions" class="concept-map-search-suggestions hidden"></div>
             </div>
 

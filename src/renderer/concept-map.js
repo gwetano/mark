@@ -1235,20 +1235,10 @@ class ConceptGraphSimulation {
     return null;
   }
 
-  setSearchQuery(query) {
+  // Evidenzia le note trovate dalla ricerca
+  setSearchQuery(query, matchedIds) {
     this.activeSearchQuery = (query || '').trim().toLowerCase();
-    this.matchedNodeIds.clear();
-
-    if (this.activeSearchQuery) {
-      for (const n of this.nodes) {
-        const matchesName = n.name.toLowerCase().includes(this.activeSearchQuery);
-        const matchesTag = n.tags.some(t => t.toLowerCase().includes(this.activeSearchQuery));
-        const matchesKw = n.headingKeywords.some(k => k.toLowerCase().includes(this.activeSearchQuery));
-        if (matchesName || matchesTag || matchesKw) {
-          this.matchedNodeIds.add(n.id);
-        }
-      }
-    }
+    this.matchedNodeIds = new Set(this.activeSearchQuery ? matchedIds : []);
     this.wake();
   }
 

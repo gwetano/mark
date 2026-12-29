@@ -2506,7 +2506,7 @@ body.dark #preview tr:hover {
   cursor: text;
 }
 .ve-column > :first-child,
-.ve-column > .ve-image-line:first-child .ve-image { margin-top: 0 !important; }
+.ve-column > .ve-line:first-child > .ve-token-image:first-child > .ve-img-align { margin-top: 0 !important; }
 .ve-column:has(> .ve-line:only-child > br:only-child)::before {
   content: attr(data-placeholder);
   position: absolute;
@@ -4544,6 +4544,33 @@ table.ve-table td {
   font-family: var(--font-family) !important;
 }
 
+/* Pulsante + che appare sul bordo di riga o colonna sotto il mouse */
+.ve-table-add {
+  position: fixed;
+  z-index: 50;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(127, 127, 127, 0.55);
+  border-radius: 50%;
+  background: var(--preview-bg);
+  color: var(--fg);
+  cursor: pointer;
+}
+
+.ve-table-add[hidden] {
+  display: none;
+}
+
+.ve-table-add:hover {
+  background: var(--explorer-hover);
+}
+
 .ve-table-editor {
   background-color: transparent;
   border: none !important;
@@ -4765,6 +4792,7 @@ body.dark .ve-math-empty-dollars {
 
 /* ====== IMMAGINI RIDIMENSIONABILI (visual mode) ====== */
 .ve-img-align {
+  display: block;
   text-align: center;
   line-height: 0;
   margin: 1.5rem 0;
@@ -4791,7 +4819,10 @@ body.dark .ve-math-empty-dollars {
 }
 
 #visual-editor .ve-img-frame:hover img { outline-color: rgba(127, 127, 127, 0.4); }
-#visual-editor .ve-img-selected .ve-img-frame img { outline-color: rgba(127, 127, 127, 0.8); }
+#visual-editor .ve-img-selected img { outline-color: rgba(127, 127, 127, 0.8); }
+
+#visual-editor .ve-img-badge { vertical-align: middle; margin: 2px 3px; }
+#visual-editor .ve-img-badge img { border-radius: 0; }
 
 .ve-img-handle {
   position: absolute;
@@ -4814,57 +4845,10 @@ body.dark .ve-math-empty-dollars {
 .ve-html-live .ve-img-handle { display: none; }
 #visual-editor.ve-image-selected { caret-color: transparent; }
 
-/* ====== IMAGES (Stile identico a #preview img, nessun selettore) ====== */
-.ve-line.ve-image-line {
-  min-height: auto;
-  text-align: center;
-  margin: 1.5rem 0;
-}
-
-.ve-image-wrapper {
-  position: relative;
-  display: block;
-  max-width: 100%;
-  width: 100%;
-  text-align: center;
-  user-select: text;
-}
-
-.ve-image {
-  cursor: pointer;
-  border-radius: 4px;
-  display: block !important;
-  margin: 1.5rem auto !important;
-  max-width: 100%;
-  height: auto;
-  transition: opacity 0.15s ease;
-}
-
-.ve-image:hover {
-  opacity: 0.92;
-}
-
-.ve-image.img-small,
-.ve-line.ve-image-line img.img-small { width: 25% !important; max-width: 25% !important; }
-.ve-image.img-medium,
-.ve-line.ve-image-line img.img-medium { width: 50% !important; max-width: 50% !important; }
-.ve-image.img-large,
-.ve-line.ve-image-line img.img-large { width: 75% !important; max-width: 75% !important; }
-.ve-image.img-full,
-.ve-line.ve-image-line img.img-full { width: 100% !important; max-width: 100% !important; }
-
-.ve-image-source {
-  display: block;
-  text-align: center;
-  font-family: var(--code-font-family, monospace);
-  font-size: 0.9em;
-  opacity: 0.7;
-  padding: 4px 8px;
-  background-color: rgba(127, 127, 127, 0.08);
-  border-radius: 4px;
-  margin-bottom: 6px;
-  cursor: text;
-}
+/* Il codice di un'immagine nella riga si vede solo mentre lo si digita */
+.ve-token-image:not(.ve-image-typing) > :is(.ve-img-source, .ve-img-link),
+.ve-token-image.ve-image-typing > .ve-img-align,
+.ve-token-image.ve-image-typing > .ve-img-inline { display: none; }
 
 /* Navbar invisibile ma draggabile in Reading Mode */
 #navbar.reading-mode-active {
@@ -6985,9 +6969,8 @@ body.dark .concept-map-search-key {
   position: absolute;
   top: calc(100% + 8px);
   left: 0;
-  width: 320px;
-  max-height: 200px;
-  overflow-y: auto;
+  width: 394px;
+  box-sizing: border-box;
   background: transparent !important;
   background-color: transparent !important;
   border: none !important;
@@ -7060,20 +7043,126 @@ body.dark .search-suggestion-pill:hover {
   box-shadow: 0 3px 8px rgba(0, 0, 0, 0.45);
 }
 
-.search-suggestion-pill.active {
-  background: var(--editor-bg) !important;
-  background-color: var(--editor-bg) !important;
-  border-color: #3b82f6;
-  color: #3b82f6;
+.search-results {
+  box-sizing: border-box;
+  width: 100%;
+  max-height: min(60vh, 460px);
+  overflow-y: auto;
+  scrollbar-width: none;
+  background-color: var(--editor-bg);
+  border: 1px solid var(--explorer-border);
+  border-radius: 8px;
+  padding: 4px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
+}
+
+.search-results::-webkit-scrollbar {
+  display: none;
+}
+
+.concept-map-search-clear {
+  position: absolute;
+  right: 7px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  background: none;
+  border: none;
+  border-radius: 5px;
+  color: var(--fg);
+  opacity: 0.6;
+  cursor: pointer;
+}
+
+.concept-map-search-box.has-query .concept-map-search-clear {
+  display: inline-flex;
+}
+
+.concept-map-search-clear:hover {
+  opacity: 1;
+  background-color: var(--explorer-hover);
+}
+
+.search-result {
+  display: block;
+  width: 100%;
+  padding: 7px 9px;
+  background: none;
+  border: none;
+  border-radius: 5px;
+  color: var(--fg);
+  font-family: var(--font-family);
+  text-align: left;
+  cursor: pointer;
+}
+
+.search-result:hover,
+.search-result.active {
+  background-color: var(--explorer-hover);
+}
+
+.search-result-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.search-result-name {
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-result-tag,
+.search-result-count {
+  flex-shrink: 0;
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  opacity: 0.55;
+}
+
+.search-result-count {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.search-result-quote {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin-top: 2px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  opacity: 0.75;
+}
+
+.search-result-quote.is-heading {
   font-weight: 600;
 }
 
-body.dark .search-suggestion-pill.active {
-  background: #252526 !important;
-  background-color: #252526 !important;
-  border-color: #58a6ff;
-  color: #58a6ff;
-  font-weight: 600;
+.search-result-quote mark {
+  background: none;
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.search-results-note {
+  padding: 7px 9px;
+  font-size: 11.5px;
+  opacity: 0.6;
 }
 
 .concept-map-tool-btn {
