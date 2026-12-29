@@ -213,6 +213,9 @@
       margin: 1em auto;
     }
 
+    :is(div, p)[align="left"] > img:not(.badge-img) { margin-left: 0 !important; }
+    :is(div, p)[align="right"] > img:not(.badge-img) { margin-right: 0 !important; }
+
     img.badge-img {
       display: inline-block !important;
       vertical-align: middle !important;

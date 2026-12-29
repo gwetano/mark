@@ -5902,6 +5902,32 @@ window.addEventListener("DOMContentLoaded", () => {
     return tabs.find(t => t.id === collabTabId) || null;
   }
 
+  // Ogni scheda ricorda il proprio scroll in ciascuna vista (solo quelle visibili hanno un valore attendibile)
+  function saveTabScroll(tab) {
+    if (editor && editor.offsetParent) tab.scrollTop = editor.scrollTop;
+    if (preview && preview.offsetParent) tab.previewScrollTop = preview.scrollTop;
+    if (visualEditorContainer && visualEditorContainer.offsetParent) tab.visualScrollTop = visualEditorContainer.scrollTop;
+  }
+
+  function restoreTabScroll(tab) {
+    if (editor) editor.scrollTop = tab.scrollTop || 0;
+    if (preview) preview.scrollTop = tab.previewScrollTop || 0;
+    if (!visualEditorContainer) return;
+    const target = tab.visualScrollTop || 0;
+    visualEditorContainer.scrollTop = target;
+    if (target === 0 || !visualEditor) return;
+    // Le immagini non ancora caricate accorciano il documento: riallinea finché l'utente non scrolla
+    let applied = visualEditorContainer.scrollTop;
+    visualEditor.querySelectorAll('img').forEach(img => {
+      if (img.complete) return;
+      img.addEventListener('load', () => {
+        if (activeTabId !== tab.id || Math.abs(visualEditorContainer.scrollTop - applied) > 2) return;
+        visualEditorContainer.scrollTop = target;
+        applied = visualEditorContainer.scrollTop;
+      }, { once: true });
+    });
+  }
+
   function saveStateForActiveTab() {
     const activeTab = getActiveTab();
     if (!activeTab || activeTab.isGraph) return;
@@ -5922,7 +5948,7 @@ window.addEventListener("DOMContentLoaded", () => {
       }
     } else if (editor) {
       activeTab.content = editor.value;
-      activeTab.scrollTop = editor.scrollTop;
+      saveTabScroll(activeTab);
       activeTab.selectionStart = editor.selectionStart;
       activeTab.selectionEnd = editor.selectionEnd;
       activeTab.lastKnownEditorValue = lastKnownEditorValue;
@@ -6394,12 +6420,12 @@ window.addEventListener("DOMContentLoaded", () => {
           currentVisualSnapshot = targetTab.currentVisualSnapshot || (typeof getVisualSnapshot === 'function' ? getVisualSnapshot() : null);
         }
 
-        editor.scrollTop = targetTab.scrollTop || 0;
         const sStart = targetTab.selectionStart !== undefined ? targetTab.selectionStart : 0;
         const sEnd = targetTab.selectionEnd !== undefined ? targetTab.selectionEnd : 0;
         try {
           editor.setSelectionRange(sStart, sEnd);
         } catch (_) {}
+        restoreTabScroll(targetTab);
 
         if (targetTab.hasUserCursor && targetTab.userCaret) {
           editorHasUserCursor = true;
@@ -6409,8 +6435,10 @@ window.addEventListener("DOMContentLoaded", () => {
           editorUserCaret = null;
         }
         requestAnimationFrame(() => {
+          if (activeTabId !== targetTab.id) return;
           buildScrollMap();
-          if (autoscrollEnabled && preview) {
+          // Con il solo editor o la sola anteprima visibile non c'è nulla da sincronizzare
+          if (autoscrollEnabled && preview && editor.offsetParent && preview.offsetParent) {
             preview.scrollTop = getPreviewScrollForEditor(editor.scrollTop);
           }
         });
@@ -11008,8 +11036,8 @@ window.addEventListener("DOMContentLoaded", () => {
       if (options.targetScroll) {
         viewportEl.scrollLeft = options.targetScroll.left;
         viewportEl.scrollTop = options.targetScroll.top;
-      } else if (tab.pdfScrollTop !== undefined) {
-        viewportEl.scrollTop = tab.pdfScrollTop;
+      } else {
+        viewportEl.scrollTop = tab.pdfScrollTop || 0;
         viewportEl.scrollLeft = tab.pdfScrollLeft || 0;
       }
 
@@ -11330,6 +11358,11 @@ window.addEventListener("DOMContentLoaded", () => {
     return src;
   }
 
+  function getImageSizeTag(alt) {
+    const size = getImageSize(alt);
+    return size.isDefault ? '' : size.name;
+  }
+
   function getImageSize(alt) {
     const altTrimmed = (alt || '').replace(/\u00A0/g, ' ').trim();
     const sizeDefs = [
@@ -11350,7 +11383,7 @@ window.addEventListener("DOMContentLoaded", () => {
         return s;
       }
     }
-    return { name: 'full', percent: 100 };
+    return { name: 'full', percent: 100, isDefault: true };
   }
 
   function renderKatexDisplay(latex) {
@@ -11978,7 +12011,211 @@ window.addEventListener("DOMContentLoaded", () => {
     return wrapper.innerHTML;
   }
 
+  // ===== IMMAGINI RIDIMENSIONABILI =====
+  // Un blocco HTML con una sola immagine dentro <div align="..."> (o <p>) si ridimensiona
+  // dagli angoli e si allinea dal menu; larghezza e allineamento restano scritti nell'HTML.
+  function parseVeImageBlock(raw) {
+    if (!/^\s*<(div|p)\b[^>]*>\s*<img\b[^>]*>\s*<\/\1>\s*$/i.test(raw || '')) return null;
+    const tpl = document.createElement('template');
+    tpl.innerHTML = raw;
+    const wrapper = tpl.content.firstElementChild;
+    const img = wrapper && wrapper.firstElementChild;
+    if (!img || img.tagName !== 'IMG' || !img.getAttribute('src')) return null;
+    const align = (wrapper.getAttribute('align') || '').toLowerCase();
+    if (!['left', 'center', 'right'].includes(align)) return null;
+    return { wrapper, img, align };
+  }
+
+  function serializeVeImageBlock({ wrapper, img }) {
+    const tag = wrapper.tagName.toLowerCase();
+    const open = wrapper.cloneNode(false).outerHTML.replace(`</${tag}>`, '');
+    return `${open}\n  ${img.outerHTML}\n</${tag}>`;
+  }
+
+  function buildVeImageBlockRaw(src, alt) {
+    return `<div align="center">\n  <img src="${escapeVeHtml(src)}" alt="${escapeVeHtml(alt)}">\n</div>`;
+  }
+
+  function buildVeImageFrameHtml({ img, align }) {
+    const tpl = document.createElement('template');
+    tpl.innerHTML = sanitizeHtml(img.outerHTML);
+    const clean = tpl.content.querySelector('img');
+    if (!clean) return '';
+    clean.setAttribute('src', resolveImageSrc(img.getAttribute('src')));
+    clean.setAttribute('draggable', 'false');
+    const handles = ['nw', 'ne', 'sw', 'se'].map(c => `<span class="ve-img-handle ve-img-handle-${c}" data-corner="${c}"></span>`).join('');
+    return `<div class="ve-img-align" data-align="${align}"><span class="ve-img-frame">${clean.outerHTML}${handles}</span></div>`;
+  }
+
+  function updateVeImageBlock(blockEl, change) {
+    const parsed = parseVeImageBlock(blockEl.getAttribute('data-ve-raw'));
+    if (!parsed) return;
+    change(parsed);
+    const raw = serializeVeImageBlock(parsed);
+    blockEl.setAttribute('data-ve-raw', raw);
+    blockEl.innerHTML = `<div class="ve-html-preview" data-ve-ui="true">${buildVeHtmlPreviewInner(raw)}</div>`;
+    syncVisualModeToEditor();
+    saveVisualSnapshotImmediate();
+  }
+
+  let selectedVeImageBlock = null;
+
+  function deselectVeImage() {
+    if (selectedVeImageBlock) selectedVeImageBlock.classList.remove('ve-img-selected');
+    selectedVeImageBlock = null;
+    if (visualEditor) visualEditor.classList.remove('ve-image-selected');
+  }
+
+  function selectVeImage(blockEl) {
+    if (currentActiveBlockEl) deactivateBlockEditor(currentActiveBlockEl);
+    deselectVeImage();
+    selectedVeImageBlock = blockEl;
+    blockEl.classList.add('ve-img-selected');
+    // Il cursore (nascosto) va sulla riga dopo l'immagine: scrivendo si continua da lì
+    const next = blockEl.nextElementSibling;
+    if (next && next.classList.contains('ve-line')) {
+      if (lastActiveLineEl && lastActiveLineEl !== next) foldLineDelimiters(lastActiveLineEl);
+      visualEditor.focus({ preventScroll: true });
+      setCaretOffsetInLine(next, 0);
+      lastActiveLineEl = next;
+    }
+    visualEditor.classList.add('ve-image-selected');
+  }
+
+  function deleteVeImageBlock(blockEl) {
+    deselectVeImage();
+    // Lascia una riga vuota: senza, i paragrafi sopra e sotto si unirebbero
+    const target = createEmptyVeLine();
+    blockEl.replaceWith(target);
+    syncVisualModeToEditor();
+    saveVisualSnapshotImmediate();
+    focusVeLineAt(target, 0);
+  }
+
+  // Inserisce l'immagine incollata come blocco HTML centrato, dopo la riga indicata
+  function insertVeImageBlock(src, alt, lineEl) {
+    const blockEl = createHtmlBlockElement({ type: 'html', raw: buildVeImageBlockRaw(src, alt) });
+    let anchor = lineEl && visualEditor.contains(lineEl) ? lineEl : visualEditor.lastElementChild;
+    while (anchor && anchor.parentElement !== visualEditor) anchor = anchor.parentElement;
+    if (!anchor) {
+      visualEditor.appendChild(blockEl);
+    } else {
+      anchor.after(blockEl);
+      if (anchor.classList.contains('ve-line') && getLineRawText(anchor).trim() === '') anchor.remove();
+    }
+    if (!blockEl.nextElementSibling || !blockEl.nextElementSibling.classList.contains('ve-line')) {
+      blockEl.after(createEmptyVeLine());
+    }
+    syncVisualModeToEditor();
+    selectVeImage(blockEl);
+    saveVisualSnapshotImmediate();
+    const img = blockEl.querySelector('img');
+    const reveal = () => blockEl.scrollIntoView({ behavior: 'auto', block: 'nearest' });
+    if (img && !img.complete) img.addEventListener('load', reveal, { once: true });
+    else reveal();
+  }
+
+  function startVeImageResize(e, handle) {
+    const blockEl = handle.closest('.ve-html-block');
+    const parsed = blockEl && parseVeImageBlock(blockEl.getAttribute('data-ve-raw'));
+    const img = blockEl && blockEl.querySelector('.ve-img-frame img');
+    if (!parsed || !img) return;
+    e.preventDefault();
+    e.stopPropagation();
+    selectVeImage(blockEl);
+
+    const startX = e.clientX;
+    const startWidth = img.getBoundingClientRect().width;
+    const maxWidth = blockEl.querySelector('.ve-img-align').clientWidth;
+    const direction = handle.dataset.corner.endsWith('e') ? 1 : -1;
+    // Centrata, l'immagine cresce da entrambi i lati: raddoppiando, l'angolo resta sotto il puntatore
+    const factor = parsed.align === 'center' ? 2 : 1;
+    let width = Math.round(startWidth);
+
+    const onMove = (ev) => {
+      width = Math.round(Math.max(40, Math.min(maxWidth, startWidth + (ev.clientX - startX) * direction * factor)));
+      img.removeAttribute('height');
+      img.style.width = `${width}px`;
+    };
+    const finish = (ev) => {
+      handle.removeEventListener('pointermove', onMove);
+      handle.removeEventListener('pointerup', finish);
+      handle.removeEventListener('pointercancel', finish);
+      blockEl.classList.remove('ve-img-resizing');
+      const changed = ev.type === 'pointerup' && width !== Math.round(startWidth);
+      if (!changed) {
+        img.style.removeProperty('width');
+        return;
+      }
+      updateVeImageBlock(blockEl, ({ img: source }) => {
+        source.setAttribute('width', String(width));
+        source.removeAttribute('height');
+        source.style.removeProperty('width');
+        source.style.removeProperty('height');
+        if (!source.getAttribute('style')) source.removeAttribute('style');
+      });
+    };
+    blockEl.classList.add('ve-img-resizing');
+    handle.setPointerCapture(e.pointerId);
+    handle.addEventListener('pointermove', onMove);
+    handle.addEventListener('pointerup', finish);
+    handle.addEventListener('pointercancel', finish);
+  }
+
+  // Immagini markdown: la dimensione è un tag nel testo alternativo, es. ![foto [small]](foto.png)
+  function setMarkdownImageSize(lineEl, sizeName) {
+    const m = getLineRawText(lineEl).match(/^(\s*)!\[(.*)\]\(([^)]+)\)\s*$/);
+    if (!m) return;
+    const names = 'small|medium|large|full';
+    const alt = m[2]
+      .replace(new RegExp(`\\[\\s*(?:${names})\\s*\\]`, 'ig'), '')
+      .replace(new RegExp(`(?:\\|\\s*|\\s+-\\s+|^)(?:${names})\\s*$`, 'i'), '')
+      .trim();
+    const newAlt = sizeName ? `${alt} [${sizeName}]`.trim() : alt;
+    renderVeLine(lineEl, `${m[1]}![${newAlt}](${m[3]})`, false, -1);
+    syncVisualModeToEditor();
+    saveVisualSnapshotImmediate();
+  }
+
+  if (visualEditor) {
+    visualEditor.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      const handle = e.target.closest('.ve-img-handle');
+      if (handle) startVeImageResize(e, handle);
+    });
+    // Evita che il clic sull'immagine sposti il cursore o avvii il trascinamento nativo
+    visualEditor.addEventListener('mousedown', (e) => {
+      if (e.target.closest('.ve-html-preview .ve-img-frame')) e.preventDefault();
+    });
+    visualEditor.addEventListener('dblclick', (e) => {
+      const frame = e.target.closest('.ve-html-preview .ve-img-frame');
+      if (!frame || e.target.closest('.ve-img-handle')) return;
+      deselectVeImage();
+      activateBlockEditor(frame.closest('.ve-html-block'));
+    });
+    document.addEventListener('mousedown', (e) => {
+      if (selectedVeImageBlock && !(e.target.closest && e.target.closest('.ve-img-frame'))) deselectVeImage();
+    }, true);
+    document.addEventListener('keydown', (e) => {
+      if (!selectedVeImageBlock || ['Shift', 'Meta', 'Control', 'Alt'].includes(e.key)) return;
+      if (!selectedVeImageBlock.isConnected || !visualEditor.contains(document.activeElement)) {
+        deselectVeImage();
+        return;
+      }
+      if (e.key === 'Backspace' || e.key === 'Delete') {
+        e.preventDefault();
+        e.stopPropagation();
+        deleteVeImageBlock(selectedVeImageBlock);
+      } else {
+        deselectVeImage();
+      }
+    }, true);
+  }
+
   function buildVeHtmlPreviewInner(raw) {
+    const imageBlock = parseVeImageBlock(raw);
+    const imageHtml = imageBlock && buildVeImageFrameHtml(imageBlock);
+    if (imageHtml) return imageHtml;
     const rendered = renderVeHtmlToString(raw);
     const tmp = document.createElement('div');
     tmp.innerHTML = rendered;
@@ -13860,6 +14097,8 @@ window.addEventListener("DOMContentLoaded", () => {
     if (!containerEl) return;
 
     const targetActive = !!active;
+    const modeChanged = targetActive !== isVisualModeActive;
+    if (activeTab && modeChanged) saveTabScroll(activeTab);
     const veContainer = document.getElementById("visual-editor-container") || visualEditorContainer;
     const ve = document.getElementById("visual-editor") || visualEditor;
 
@@ -13901,6 +14140,8 @@ window.addEventListener("DOMContentLoaded", () => {
       }
       editor?.focus();
     }
+
+    if (modeChanged && activeTab && !activeTab.isPdf && !activeTab.isGraph) restoreTabScroll(activeTab);
 
     if (typeof updatePreviewExportPosition === 'function') {
       requestAnimationFrame(() => updatePreviewExportPosition());
@@ -14233,6 +14474,7 @@ window.addEventListener("DOMContentLoaded", () => {
         const item = clipboardItems[i];
         if (item.type.indexOf('image') !== -1) {
           e.preventDefault();
+          const pasteLineEl = pasteNode ? getLineFromNode(pasteNode) : null;
 
           if (!currentFilePath) {
             dialog.showMessageBoxSync({
@@ -14260,23 +14502,7 @@ window.addEventListener("DOMContentLoaded", () => {
             const imagePath = path.join(imagesDir, imageName);
             fs.writeFileSync(imagePath, buffer);
             const relativeImagePath = path.relative(folderPath, imagePath).replace(/\\/g, "/");
-            const markdownImage = `![${imageName}](${relativeImagePath})`;
-
-            const sel = window.getSelection();
-            const lineEl = sel?.anchorNode ? getLineFromNode(sel.anchorNode) : null;
-            if (lineEl) {
-              const newLineEl = document.createElement('div');
-              newLineEl.setAttribute('data-ve-line', 'true');
-              const parsed = parseVeLine(markdownImage, false, -1);
-              newLineEl.className = parsed.className;
-              newLineEl.innerHTML = parsed.html;
-              lineEl.after(newLineEl);
-              setCaretOffsetInLine(newLineEl, 0);
-            } else {
-              setVisualEditorMarkdown(getVisualEditorMarkdown() + '\n' + markdownImage);
-            }
-            syncVisualModeToEditor();
-            saveVisualSnapshotImmediate();
+            insertVeImageBlock(relativeImagePath, imageName, pasteLineEl);
           };
           reader.readAsArrayBuffer(blob);
           return;
@@ -15630,6 +15856,11 @@ window.addEventListener("DOMContentLoaded", () => {
       if (htmlPreview) {
         e.preventDefault();
         const blockEl = htmlPreview.closest('.ve-html-block');
+        // Immagine: il clic la seleziona, il codice si apre con doppio clic o dal menu
+        if (blockEl && htmlPreview.querySelector('.ve-img-align')) {
+          if (e.target.closest('.ve-img-frame')) selectVeImage(blockEl);
+          return;
+        }
         if (blockEl && !blockEl.classList.contains('ve-active')) {
           activateBlockEditor(blockEl);
         }
@@ -15969,6 +16200,44 @@ window.addEventListener("DOMContentLoaded", () => {
     veTableCommit(blockEl, row?.cells[Math.min(colIdx, row.cells.length - 1)]?.querySelector('.ve-cell'));
   }
 
+  function insertVeTableRow(blockEl, table, rowIdx, colIdx, where) {
+    const rows = Array.from(table.rows);
+    let newRow;
+    if (rowIdx === 0 && where === 'above') {
+      // Sopra l'intestazione: la nuova riga diventa l'intestazione e quella attuale scende tra i dati
+      const header = rows[0];
+      newRow = document.createElement('tr');
+      newRow.innerHTML = Array.from(header.cells).map(th => buildVeTableCellHtml('th', '', th.getAttribute('data-align') || '')).join('');
+      const oldRow = document.createElement('tr');
+      oldRow.innerHTML = Array.from(header.cells).map(th => {
+        const cell = th.querySelector('.ve-cell');
+        return buildVeTableCellHtml('td', cell ? getLineRawText(cell) : '', th.getAttribute('data-align') || '');
+      }).join('');
+      header.replaceWith(newRow);
+      const tbody = getVeTableBody(table);
+      tbody.insertBefore(oldRow, tbody.firstChild);
+    } else {
+      newRow = createVeTableRow(table);
+      if (rowIdx === 0) {
+        const tbody = getVeTableBody(table);
+        tbody.insertBefore(newRow, tbody.firstChild);
+      } else if (where === 'above') {
+        rows[rowIdx].before(newRow);
+      } else {
+        rows[rowIdx].after(newRow);
+      }
+    }
+    veTableCommit(blockEl, newRow.cells[Math.min(colIdx, newRow.cells.length - 1)]?.querySelector('.ve-cell'));
+  }
+
+  function insertVeTableColumn(blockEl, table, rowIdx, colIdx, where) {
+    Array.from(table.rows).forEach((tr, r) => {
+      const ref = tr.cells[Math.min(colIdx, tr.cells.length - 1)];
+      ref.insertAdjacentHTML(where === 'left' ? 'beforebegin' : 'afterend', buildVeTableCellHtml(r === 0 ? 'th' : 'td', '', ''));
+    });
+    veTableCommit(blockEl, table.rows[rowIdx]?.cells[where === 'left' ? colIdx : colIdx + 1]?.querySelector('.ve-cell'));
+  }
+
   function alignVeTableColumn(blockEl, table, colIdx, align, focusCell) {
     Array.from(table.rows).forEach(tr => {
       const cell = tr.cells[colIdx];
@@ -16002,6 +16271,11 @@ window.addEventListener("DOMContentLoaded", () => {
 
       const { Menu, MenuItem, getCurrentWindow } = require('@electron/remote');
       const menu = new Menu();
+      menu.append(new MenuItem({ label: t('table_insert_row_above', 'Insert Row Above'), click: () => insertVeTableRow(blockEl, table, rowIdx, colIdx, 'above') }));
+      menu.append(new MenuItem({ label: t('table_insert_row_below', 'Insert Row Below'), click: () => insertVeTableRow(blockEl, table, rowIdx, colIdx, 'below') }));
+      menu.append(new MenuItem({ label: t('table_insert_column_left', 'Insert Column Left'), click: () => insertVeTableColumn(blockEl, table, rowIdx, colIdx, 'left') }));
+      menu.append(new MenuItem({ label: t('table_insert_column_right', 'Insert Column Right'), click: () => insertVeTableColumn(blockEl, table, rowIdx, colIdx, 'right') }));
+      menu.append(new MenuItem({ type: 'separator' }));
       menu.append(new MenuItem({ label: t('table_delete_row', 'Delete Row'), click: () => deleteVeTableRow(blockEl, table, rowIdx, colIdx) }));
       menu.append(new MenuItem({ label: t('table_delete_column', 'Delete Column'), click: () => deleteVeTableColumn(blockEl, table, rowIdx, colIdx) }));
       menu.append(new MenuItem({ type: 'separator' }));
@@ -16026,6 +16300,58 @@ window.addEventListener("DOMContentLoaded", () => {
       menu.append(new MenuItem({ label: t('context_copy', 'Copy'), role: 'copy' }));
       menu.append(new MenuItem({ label: t('context_paste', 'Paste'), role: 'paste' }));
       menu.popup({ window: getCurrentWindow() });
+    });
+
+    // Menu tasto destro sulle immagini
+    visualEditor.addEventListener('contextmenu', (e) => {
+      if (!isVisualModeActive || !e.target.closest) return;
+      const frame = e.target.closest('.ve-html-preview .ve-img-frame');
+      const mdImage = e.target.closest('.ve-image-line .ve-image');
+      if (!frame && !mdImage) return;
+      e.preventDefault();
+      const { Menu, getCurrentWindow } = require('@electron/remote');
+      let template;
+      if (frame) {
+        const blockEl = frame.closest('.ve-html-block');
+        const parsed = parseVeImageBlock(blockEl.getAttribute('data-ve-raw'));
+        if (!parsed) return;
+        selectVeImage(blockEl);
+        const alignItem = (key, value) => ({
+          label: i18n.t(key),
+          type: 'radio',
+          checked: parsed.align === value,
+          click: () => {
+            updateVeImageBlock(blockEl, ({ wrapper }) => wrapper.setAttribute('align', value));
+            selectVeImage(blockEl);
+          }
+        });
+        template = [
+          alignItem('image_align_left', 'left'),
+          alignItem('image_align_center', 'center'),
+          alignItem('image_align_right', 'right'),
+          { type: 'separator' },
+          { label: i18n.t('image_edit_html'), click: () => { deselectVeImage(); activateBlockEditor(blockEl); } },
+          { label: i18n.t('image_delete'), click: () => deleteVeImageBlock(blockEl) }
+        ];
+      } else {
+        const lineEl = mdImage.closest('.ve-image-line');
+        const alt = (getLineRawText(lineEl).match(/^\s*!\[(.*)\]\(/) || [])[1] || '';
+        const tagged = getImageSizeTag(alt);
+        const sizeItem = (key, value) => ({
+          label: i18n.t(key),
+          type: 'radio',
+          checked: tagged === value,
+          click: () => setMarkdownImageSize(lineEl, value)
+        });
+        template = [
+          sizeItem('image_size_small', 'small'),
+          sizeItem('image_size_medium', 'medium'),
+          sizeItem('image_size_large', 'large'),
+          sizeItem('image_size_full', 'full'),
+          sizeItem('image_size_original', '')
+        ];
+      }
+      Menu.buildFromTemplate(template).popup({ window: getCurrentWindow() });
     });
   }
 

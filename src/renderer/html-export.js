@@ -794,6 +794,9 @@ function buildExportHtml({
       border: 1px solid var(--border);
     }
 
+    .markdown-body :is(div, p)[align="left"] > img:not(.badge-img) { margin-left: 0 !important; }
+    .markdown-body :is(div, p)[align="right"] > img:not(.badge-img) { margin-right: 0 !important; }
+
     .markdown-body img.img-small,
     .markdown-body img[data-size="small"] {
       width: 25% !important;
