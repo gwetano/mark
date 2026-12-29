@@ -2478,6 +2478,44 @@ body.dark #preview tr:hover {
   background: #2d323b;
 }
 
+/* Doppia colonna (:::columns): nessun bordo o sfondo, solo spaziatura fissa */
+.md-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: 32px;
+  align-items: start;
+  margin: 1em 0;
+}
+.md-column > .heading-keep-group:first-child > :first-child,
+.md-column > p:first-child > img:first-child,
+.md-column > :first-child { margin-top: 0 !important; }
+.md-column > :last-child { margin-bottom: 0 !important; }
+
+/* Le stesse colonne, modificabili in visual mode */
+.ve-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: 32px;
+  align-items: stretch;
+  margin: 1em 0;
+}
+.ve-column {
+  position: relative;
+  min-width: 0;
+  outline: none;
+  cursor: text;
+}
+.ve-column > :first-child,
+.ve-column > .ve-image-line:first-child .ve-image { margin-top: 0 !important; }
+.ve-column:has(> .ve-line:only-child > br:only-child)::before {
+  content: attr(data-placeholder);
+  position: absolute;
+  top: 0;
+  left: 0;
+  opacity: 0.35;
+  pointer-events: none;
+}
+
 /* Stile tabelle stile GitHub */
 .markdown-body table,
 #preview table {
@@ -2838,15 +2876,6 @@ body.dark .code-figcaption {
   overflow-wrap: anywhere;
   word-break: break-word;
   max-width: 100%;
-}
-
-/* Pre-code: forziamo il wrapping anche all'interno di blocchi di codice */
-#preview pre,
-#preview pre code {
-  white-space: pre-wrap;
-  /* permette wrap nel pre */
-  overflow-wrap: anywhere;
-  word-break: break-word;
 }
 
 #preview p.preview-empty-line {
@@ -3648,11 +3677,6 @@ img[data-size="full"] {
   border-radius: 6px;
   margin: 12px 0;
   border: 1px solid var(--explorer-border);
-  overflow-x: auto;
-  white-space: pre-wrap;
-  word-wrap: break-word;
-  overflow-wrap: anywhere;
-  word-break: break-word;
   text-align: left;
   break-inside: avoid;
   box-sizing: border-box;
@@ -3686,6 +3710,23 @@ body.dark #preview code {
 
 body.dark #preview pre code {
   background-color: transparent !important;
+}
+
+/* Righe lunghe: non vanno a capo, scorrono in orizzontale. Scorre il codice e non il
+   riquadro, così il pulsante copia resta fermo. Nel PDF invece vanno a capo (print.html). */
+#preview pre code,
+.ve-code-preview pre code,
+.ve-code-editor {
+  white-space: pre;
+  overflow-wrap: normal;
+  word-break: normal;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.ve-code-editor > .ve-line {
+  white-space: pre;
+  word-break: normal;
 }
 
 /* ====== PREVIEW CODE COPY BUTTON ====== */
@@ -4394,11 +4435,6 @@ body.dark .ve-line.ve-quote {
   border-radius: 6px;
   margin: 0 !important;
   border: 1px solid var(--explorer-border);
-  overflow-x: auto;
-  white-space: pre-wrap;
-  word-wrap: break-word;
-  overflow-wrap: anywhere;
-  word-break: break-word;
   text-align: left;
   box-sizing: border-box;
   cursor: pointer;
@@ -4414,10 +4450,6 @@ body.dark .ve-code-preview pre {
   background-color: transparent !important;
   padding: 0;
   display: block;
-  white-space: pre-wrap;
-  word-wrap: break-word;
-  overflow-wrap: anywhere;
-  word-break: break-word;
   text-align: left;
 }
 
@@ -4491,52 +4523,25 @@ body.dark .ve-code-editor {
   border: none !important;
 }
 
+/* I colori arrivano dalle regole .markdown-body, le stesse della split view */
 .ve-table-preview table,
 table.ve-table,
 #visual-editor table {
   border-collapse: collapse;
   width: 100%;
   margin: 0 !important;
-  background: #fff;
-  border: 1px solid #d0d7de;
   font-size: var(--editor-font-size, 16px);
   cursor: pointer;
   white-space: normal !important;
   font-family: var(--font-family) !important;
 }
 
-body.dark .ve-table-preview table,
-body.dark table.ve-table {
-  background: #23272e;
-  border: 1px solid #3b4252;
-  color: #eaeaea;
-}
-
 .ve-table-preview th,
 .ve-table-preview td,
 table.ve-table th,
 table.ve-table td {
-  border: 1px solid #d0d7de;
   padding: 8px 12px;
-  text-align: left;
   font-family: var(--font-family) !important;
-}
-
-body.dark .ve-table-preview th,
-body.dark .ve-table-preview td,
-body.dark table.ve-table th,
-body.dark table.ve-table td {
-  border: 1px solid #3b4252;
-}
-
-.ve-table-preview tr:hover,
-table.ve-table tr:hover {
-  background-color: rgba(127, 127, 127, 0.05);
-}
-
-body.dark .ve-table-preview tr:hover,
-body.dark table.ve-table tr:hover {
-  background-color: #2d323b;
 }
 
 .ve-table-editor {
@@ -4569,13 +4574,11 @@ table.ve-table-edit td {
 
 table.ve-table-edit th {
   font-weight: 600;
-  background-color: rgba(127, 127, 127, 0.06);
 }
 
 table.ve-table-edit th:focus-within,
 table.ve-table-edit td:focus-within {
   box-shadow: inset 0 0 0 2px rgba(127, 127, 127, 0.55);
-  background-color: rgba(127, 127, 127, 0.06);
 }
 
 #visual-editor .ve-line.ve-cell {

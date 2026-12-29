@@ -37,6 +37,7 @@ Most editors are too heavy and want your data in their cloud. Mark opens folders
 - **Split view**: editor and live preview side by side, or editor-only / preview-only
 - **Reading mode**: hides toolbar, tabs and footer. Move the pointer to the top or bottom edge to bring them back. The concept map and visual mode stay editable
 - **Markdown extras**: tables you can edit in place, callouts (`> [!NOTE]`), task lists, math with KaTeX, Mermaid diagrams, syntax highlighting for code blocks
+- **Two columns**: text, images, tables or code side by side, from the `+` menu or by typing `:::columns`. The two sides are separated by `|||` and closed by `:::`
 - **Spellcheck** with a custom dictionary, find in document, autosave
 
 **Notes and folders**

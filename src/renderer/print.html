@@ -151,6 +151,13 @@
       word-break: break-word;
     }
 
+    /* Nel codice un trattino aggiunto a fine riga sembrerebbe parte del testo */
+    pre,
+    code {
+      -webkit-hyphens: none !important;
+      hyphens: none !important;
+    }
+
     pre {
       background-color: #f6f8fa !important;
       border: 1px solid #e1e4e8 !important;
@@ -282,6 +289,18 @@
       display: block !important;
       margin: 1em auto !important;
     }
+
+    /* Doppia colonna (:::columns): nessun bordo o sfondo, solo spaziatura fissa */
+    .md-columns {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      column-gap: 32px;
+      align-items: start;
+      margin: 1em 0;
+    }
+    .md-column > .heading-keep-group:first-child > :first-child,
+    .md-column > :first-child { margin-top: 0 !important; }
+    .md-column > :last-child { margin-bottom: 0 !important; }
 
     ul,
     ol,

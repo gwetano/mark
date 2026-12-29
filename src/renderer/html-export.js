@@ -785,6 +785,22 @@ function buildExportHtml({
     }
 
     /* Image styling */
+    /* Doppia colonna (:::columns): nessun bordo o sfondo, solo spaziatura fissa */
+    .markdown-body .md-columns {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      column-gap: 32px;
+      align-items: start;
+      margin: 1em 0;
+    }
+    .markdown-body .md-column > .heading-keep-group:first-child > :first-child,
+    .markdown-body .md-column > p:first-child > img:first-child,
+    .markdown-body .md-column > :first-child { margin-top: 0 !important; }
+    .markdown-body .md-column > :last-child { margin-bottom: 0 !important; }
+    @media (max-width: 640px) {
+      .markdown-body .md-columns { grid-template-columns: minmax(0, 1fr); row-gap: 1em; }
+    }
+
     .markdown-body img:not(.badge-img) {
       max-width: 100%;
       height: auto;
@@ -990,6 +1006,9 @@ function buildExportHtml({
       text-align: left;
       border-bottom: 1px solid var(--border);
     }
+
+    .markdown-body :is(th, td)[align="center"] { text-align: center; }
+    .markdown-body :is(th, td)[align="right"] { text-align: right; }
 
     .markdown-body th {
       background: var(--bg-card);
@@ -1204,6 +1223,12 @@ function buildExportHtml({
       p, li, blockquote, dd, dt {
         orphans: 3 !important;
         widows: 3 !important;
+      }
+
+      /* Sulla carta non si può scorrere: le righe lunghe vanno a capo */
+      .markdown-body pre code {
+        white-space: pre-wrap !important;
+        overflow-wrap: anywhere !important;
       }
 
       .table-of-contents-sidebar,

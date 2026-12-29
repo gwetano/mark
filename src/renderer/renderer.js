@@ -31,8 +31,11 @@ const {
   getCollabState
 } = require("./collaboration.js");
 const { buildExportHtml } = require("./html-export.js");
+const { COLUMNS_OPEN_RE, COLUMNS_CLOSE_RE, scanColumns, buildColumns, columnsMarkedExtension } = require("../shared/columns.js");
 const { IMPORT_EXTENSIONS, convertDocumentToMarkdown } = require("../shared/import-document.js");
 const { sanitizeHtml, isTrustedKatexCommand } = require("../shared/sanitize-html.js");
+let hiddenMermaidCount = 0;
+let mermaidReady = Promise.resolve(); // si risolve quando i diagrammi dell'anteprima sono disegnati
 const conceptMapModule = require("./concept-map.js");
 
 let pdfjsLib = null;
@@ -403,6 +406,7 @@ if (typeof marked !== 'undefined' && marked.use) {
   }
 
   marked.use({
+    extensions: [columnsMarkedExtension],
     breaks: true,
     gfm: true,
     tokenizer: {
@@ -2537,7 +2541,23 @@ window.addEventListener("DOMContentLoaded", () => {
           mermaid.initialize({ startOnLoad: false });
           window.__mermaidInitialized = true;
         }
-        mermaid.init(undefined, ".mermaid");
+        if (preview.offsetParent) {
+          mermaidReady = Promise.resolve(mermaid.init(undefined, ".mermaid")).catch(() => {});
+        } else {
+          // Anteprima nascosta (visual mode): le misure lì valgono zero, quindi si disegna
+          // fuori dall'anteprima. Senza, i diagrammi esportati risultano vuoti.
+          mermaidReady = Promise.all(Array.from(preview.querySelectorAll('.mermaid:not([data-processed])'), async (node) => {
+            const id = `mermaid-hidden-${++hiddenMermaidCount}`;
+            node.setAttribute('data-processed', 'true');
+            try {
+              const { svg } = await mermaid.render(id, node.textContent);
+              node.innerHTML = svg;
+            } catch (err) {
+              console.warn('Mermaid render warning:', err);
+              document.getElementById('d' + id)?.remove();
+            }
+          }));
+        }
       } catch (e) { console.warn('Mermaid init warning:', e); }
     }
 
@@ -4951,9 +4971,10 @@ window.addEventListener("DOMContentLoaded", () => {
     }
   }
 
-  function exportToPdf() {
+  async function exportToPdf() {
     if (!preview) return;
     refreshPreviewForExport();
+    await mermaidReady;
     if (typeof openPdfExportModal === 'function') {
       openPdfExportModal();
     } else {
@@ -5521,8 +5542,9 @@ window.addEventListener("DOMContentLoaded", () => {
     performHtmlExport(targetPath);
   });
 
-  function exportToHtml() {
+  async function exportToHtml() {
     refreshPreviewForExport();
+    await mermaidReady;
     openHtmlExportModal();
   }
 
@@ -7581,6 +7603,26 @@ window.addEventListener("DOMContentLoaded", () => {
       const tableMd = `| Header 1 | Header 2 |\n|----------|----------|\n| Cell 1   | Cell 2   |\n| Cell 3   | Cell 4   |`;
       editor.setRangeText(tableMd, start, end, 'end');
       editor.focus(); editor.setSelectionRange(start + tableMd.length, start + tableMd.length);
+      if (typeof stopTypewriterEffect === 'function') stopTypewriterEffect();
+      editor.dispatchEvent(new Event('input', { bubbles: true })); updatePreview(); setDirty(true); updateEditorOverlay();
+    });
+  });
+  });
+
+  document.getElementById("btn-columns")?.addEventListener("click", () => {
+    if (typeof isVisualModeActive !== 'undefined' && isVisualModeActive) {
+      insertColumnsInVisualMode();
+      return;
+    }
+    executeAction("Columns", () => { preserveScroll(() => {
+      const start = editor.selectionStart; const end = editor.selectionEnd;
+      const left = editor.value.substring(start, end).trim() || i18n.t('columns_left');
+      const lead = start > 0 && editor.value[start - 1] !== '\n' ? '\n\n' : '';
+      const trail = end < editor.value.length && editor.value[end] !== '\n' ? '\n\n' : '';
+      const text = lead + buildColumns(left, i18n.t('columns_right')) + trail;
+      editor.setRangeText(text, start, end, 'end');
+      const leftStart = start + text.indexOf(left);
+      editor.focus(); editor.setSelectionRange(leftStart, leftStart + left.length);
       if (typeof stopTypewriterEffect === 'function') stopTypewriterEffect();
       editor.dispatchEvent(new Event('input', { bubbles: true })); updatePreview(); setDirty(true); updateEditorOverlay();
     });
@@ -11471,6 +11513,14 @@ window.addEventListener("DOMContentLoaded", () => {
     while (i < lines.length) {
       const line = lines[i];
 
+      // 0. Doppia colonna (:::columns ... ||| ... :::)
+      const columns = scanColumns(lines, i);
+      if (columns) {
+        blocks.push({ type: 'columns', raw: columns.raw, left: columns.left, right: columns.right });
+        i = columns.next;
+        continue;
+      }
+
       // 1. Fenced Code Block (``` or ~~~)
       const codeMatch = line.match(/^(\s*)(```|~~~)(.*)$/);
       if (codeMatch) {
@@ -11724,18 +11774,25 @@ window.addEventListener("DOMContentLoaded", () => {
     if (!sel || !sel.isCollapsed || !sel.anchorNode) return false;
     const lineEl = getLineFromNode(sel.anchorNode);
     if (!lineEl || lineEl.classList.contains('ve-cell') || lineEl.closest('.ve-block')) return false;
-    const outer = lineEl.parentElement === visualEditor ? lineEl : lineEl.closest('blockquote.ve-blockquote-block');
-    if (!outer || outer.parentElement !== visualEditor) return false;
+    const outer = isVeContainer(lineEl.parentElement) ? lineEl : lineEl.closest('blockquote.ve-blockquote-block');
+    if (!outer || !isVeContainer(outer.parentElement)) return false;
     if (outer !== lineEl) {
       const inner = outer.querySelectorAll('.ve-line');
       const edgeLine = e.key === 'ArrowDown' ? inner[inner.length - 1] : inner[0];
       if (edgeLine !== lineEl) return false;
     }
     const sibling = e.key === 'ArrowDown' ? outer.nextElementSibling : outer.previousElementSibling;
-    if (!sibling || !sibling.classList.contains('ve-table-block')) return false;
+    const isColumns = !!sibling && sibling.classList.contains('ve-columns');
+    if (!sibling || !(isColumns || sibling.classList.contains('ve-table-block'))) return false;
     if (!isCaretOnEdgeVisualRow(lineEl, e.key === 'ArrowDown' ? 'bottom' : 'top')) return false;
     e.preventDefault();
     e.stopPropagation();
+    if (isColumns) {
+      const column = sibling.querySelector('.ve-column');
+      if (e.key === 'ArrowDown') focusVeColumnEdge(column, 'start');
+      else focusVeColumnEdge(column, 'end');
+      return true;
+    }
     const cells = sibling.querySelectorAll('.ve-cell');
     if (e.key === 'ArrowDown') {
       focusVeLineAt(cells[0], 0);
@@ -12096,7 +12153,7 @@ window.addEventListener("DOMContentLoaded", () => {
   function insertVeImageBlock(src, alt, lineEl) {
     const blockEl = createHtmlBlockElement({ type: 'html', raw: buildVeImageBlockRaw(src, alt) });
     let anchor = lineEl && visualEditor.contains(lineEl) ? lineEl : visualEditor.lastElementChild;
-    while (anchor && anchor.parentElement !== visualEditor) anchor = anchor.parentElement;
+    while (anchor && !isVeContainer(anchor.parentElement)) anchor = anchor.parentElement;
     if (!anchor) {
       visualEditor.appendChild(blockEl);
     } else {
@@ -12267,6 +12324,150 @@ window.addEventListener("DOMContentLoaded", () => {
     const wrapper = document.createElement('span');
     wrapper.appendChild(tpl.content);
     return wrapper.innerHTML;
+  }
+
+  // ===== DOPPIA COLONNA =====
+  // ".ve-columns" contiene due ".ve-column", ognuna con le stesse righe e blocchi dell'editor principale.
+  function isVeContainer(el) {
+    return !!el && (el === visualEditor || (el.nodeType === 1 && el.classList.contains('ve-column')));
+  }
+
+  function createColumnsElement({ raw, left, right }) {
+    const el = document.createElement('div');
+    el.className = 've-columns';
+    el.setAttribute('contenteditable', 'false');
+    [left, right].forEach((text, idx) => {
+      const col = document.createElement('div');
+      col.className = 've-column';
+      col.setAttribute('contenteditable', 'true');
+      col.setAttribute('spellcheck', 'true');
+      col.setAttribute('data-placeholder', i18n.t(idx === 0 ? 'columns_left' : 'columns_right'));
+      col.appendChild(buildVeBlocks(parseMarkdownBlocks(text || '')));
+      el.appendChild(col);
+    });
+    ensureVeColumnLines(el);
+    // Finché il contenuto non cambia si conserva il markdown originale, spaziatura inclusa
+    el.veOriginal = { raw, serialized: serializeVeColumns(el) };
+    return el;
+  }
+
+  function serializeVeColumns(el) {
+    const [left, right] = Array.from(el.children).map(col => serializeVeNodes(Array.from(col.children)).replace(/^\n+|\n+$/g, ''));
+    return buildColumns(left || '', right || '');
+  }
+
+  function getVeColumnsRaw(el) {
+    const serialized = serializeVeColumns(el);
+    return el.veOriginal && el.veOriginal.raw && el.veOriginal.serialized === serialized ? el.veOriginal.raw : serialized;
+  }
+
+  // Ogni colonna finisce sempre con una riga scrivibile, anche dopo tabelle, immagini o cancellazioni
+  function ensureVeColumnLines(root = visualEditor) {
+    if (!root) return;
+    root.querySelectorAll('.ve-column').forEach(col => {
+      Array.from(col.childNodes).forEach(node => {
+        if (node.nodeType !== 3) return;
+        if (!node.nodeValue.trim()) { node.remove(); return; }
+        const line = createEmptyVeLine();
+        node.replaceWith(line);
+        renderVeLine(line, node.nodeValue, false, -1);
+      });
+      const last = col.lastElementChild;
+      if (last && last.classList.contains('ve-line')) return;
+      const line = createEmptyVeLine();
+      const sel = window.getSelection();
+      const hadCaret = !last && sel && sel.anchorNode === col;
+      col.appendChild(line);
+      if (hadCaret) setCaretOffsetInLine(line, 0);
+    });
+  }
+
+  function focusVeColumnEdge(column, edge) {
+    if (!column) return;
+    const child = edge === 'start' ? column.firstElementChild : column.lastElementChild;
+    if (!child) return;
+    let lines = child.classList.contains('ve-line') ? [child] : Array.from(child.querySelectorAll('.ve-line'));
+    if (lines.length === 0) lines = Array.from(column.children).filter(c => c.classList.contains('ve-line'));
+    if (lines.length) focusVeLineAt(edge === 'start' ? lines[0] : lines[lines.length - 1], edge === 'start' ? 0 : Infinity);
+  }
+
+  function insertColumnsInVisualMode(targetLine = null) {
+    if (!visualEditor) return;
+    const sel = window.getSelection();
+    let anchor = targetLine || (sel?.anchorNode && visualEditor.contains(sel.anchorNode) ? getLineFromNode(sel.anchorNode) : null) || visualEditor.lastElementChild;
+    // Le colonne non si annidano: da dentro una colonna si inserisce sotto
+    while (anchor && anchor.parentElement !== visualEditor) anchor = anchor.parentElement;
+    const columns = createColumnsElement({ raw: '', left: '', right: '' });
+    if (!anchor) visualEditor.appendChild(columns);
+    else if (targetLine || (anchor.classList.contains('ve-line') && getLineRawText(anchor).trim() === '')) anchor.replaceWith(columns);
+    else anchor.after(columns);
+    if (!columns.nextElementSibling) columns.after(createEmptyVeLine());
+    syncVisualModeToEditor();
+    focusVeColumnEdge(columns.firstElementChild, 'start');
+    saveVisualSnapshotImmediate();
+  }
+
+  // Scioglie le colonne: i contenuti restano, uno sotto l'altro
+  function unwrapVeColumns(columns) {
+    const [left, right] = Array.from(columns.children);
+    const isEmpty = (col) => serializeVeNodes(Array.from(col.children)).trim() === '';
+    const nodes = [left, right].filter(col => !isEmpty(col)).flatMap((col, idx) => {
+      const children = Array.from(col.children);
+      while (children.length > 1 && children[children.length - 1].classList.contains('ve-line') && getLineRawText(children[children.length - 1]) === '') children.pop();
+      return idx > 0 ? [createEmptyVeLine(), ...children] : children;
+    });
+    if (nodes.length === 0) nodes.push(createEmptyVeLine());
+    columns.replaceWith(...nodes);
+    syncVisualModeToEditor();
+    saveVisualSnapshotImmediate();
+    const first = nodes[0].classList.contains('ve-line') ? nodes[0] : nodes[0].querySelector('.ve-line');
+    if (first) focusVeLineAt(first, 0);
+  }
+
+  function handleVeColumnsKey(e) {
+    if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Backspace', 'Delete'].includes(e.key)) return false;
+    if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.isComposing) return false;
+    const sel = window.getSelection();
+    if (!sel || !sel.isCollapsed || !sel.anchorNode) return false;
+    const lineEl = getLineFromNode(sel.anchorNode);
+    const column = lineEl && lineEl.closest('.ve-column');
+    if (!column || lineEl.closest('.ve-block')) return false;
+
+    const columns = column.closest('.ve-columns');
+    const isLeft = column === columns.firstElementChild;
+    const lines = Array.from(column.querySelectorAll('.ve-line'));
+    const isFirst = lines[0] === lineEl && !(column.firstElementChild.classList.contains('ve-block'));
+    const isLast = lines[lines.length - 1] === lineEl;
+    const offset = getCaretOffsetInLine(lineEl);
+    const length = getLineRawText(lineEl).length;
+    const done = () => { e.preventDefault(); e.stopPropagation(); return true; };
+
+    if (e.key === 'ArrowUp' && isFirst && isCaretOnEdgeVisualRow(lineEl, 'top')) {
+      exitVeTable(columns, 'before');
+      return done();
+    }
+    if (e.key === 'ArrowDown' && isLast && isCaretOnEdgeVisualRow(lineEl, 'bottom')) {
+      exitVeTable(columns, 'after');
+      return done();
+    }
+    if (e.key === 'ArrowLeft' && isFirst && offset === 0) {
+      if (isLeft) exitVeTable(columns, 'before');
+      else focusVeColumnEdge(columns.firstElementChild, 'end');
+      return done();
+    }
+    if (e.key === 'ArrowRight' && isLast && offset >= length) {
+      if (isLeft) focusVeColumnEdge(columns.lastElementChild, 'start');
+      else exitVeTable(columns, 'after');
+      return done();
+    }
+    if (e.key === 'Backspace' && isFirst && offset === 0) {
+      if (isLeft) unwrapVeColumns(columns);
+      else focusVeColumnEdge(columns.firstElementChild, 'end');
+      return done();
+    }
+    // Canc a fine colonna: non deve toccare il contenuto accanto
+    if (e.key === 'Delete' && isLast && offset >= length) return done();
+    return false;
   }
 
   // ===== TABELLE EDITABILI (stile Obsidian) =====
@@ -12568,7 +12769,7 @@ window.addEventListener("DOMContentLoaded", () => {
       lines: ['```', codeBody, '```']
     });
 
-    if (lineEl && lineEl.parentElement === visualEditor) {
+    if (lineEl && isVeContainer(lineEl.parentElement)) {
       if (getLineRawText(lineEl).trim() === '') {
         lineEl.replaceWith(codeBlock);
       } else {
@@ -12609,7 +12810,7 @@ window.addEventListener("DOMContentLoaded", () => {
       lines: ['$$', mathBody, '$$']
     });
 
-    if (lineEl && lineEl.parentElement === visualEditor) {
+    if (lineEl && isVeContainer(lineEl.parentElement)) {
       if (getLineRawText(lineEl).trim() === '') {
         lineEl.replaceWith(mathBlock);
       } else {
@@ -12643,7 +12844,7 @@ window.addEventListener("DOMContentLoaded", () => {
       lines: tableLines
     });
 
-    if (lineEl && lineEl.parentElement === visualEditor) {
+    if (lineEl && isVeContainer(lineEl.parentElement)) {
       if (getLineRawText(lineEl).trim() === '') {
         lineEl.replaceWith(tableBlock);
       } else {
@@ -12679,7 +12880,7 @@ window.addEventListener("DOMContentLoaded", () => {
     nextLine.setAttribute('data-ve-line', 'true');
     nextLine.innerHTML = '<br>';
 
-    if (lineEl && lineEl.parentElement === visualEditor) {
+    if (lineEl && isVeContainer(lineEl.parentElement)) {
       if (getLineRawText(lineEl).trim() === '') {
         lineEl.replaceWith(hrEl);
       } else {
@@ -12992,6 +13193,26 @@ window.addEventListener("DOMContentLoaded", () => {
     return createdLineEls;
   }
 
+  // Apre il blocco di codice con il cursore nel punto cliccato, senza perdere lo scorrimento orizzontale
+  function openVeCodeAtPoint(blockEl, x, y) {
+    const code = blockEl.querySelector('code');
+    const scrollLeft = code ? code.scrollLeft : 0;
+    const point = code && document.caretRangeFromPoint(x, y);
+    let before = null;
+    if (point && code.contains(point.startContainer)) {
+      const r = document.createRange();
+      r.selectNodeContents(code);
+      r.setEnd(point.startContainer, point.startOffset);
+      before = r.toString().split('\n');
+    }
+    activateBlockEditor(blockEl);
+    const line = before && blockEl.querySelectorAll('.ve-code-line')[before.length - 1];
+    if (!line) return;
+    setCaretOffsetInLine(line, before[before.length - 1].length);
+    lastActiveLineEl = line;
+    blockEl.querySelector('.ve-code-editor').scrollLeft = scrollLeft;
+  }
+
   function deactivateBlockEditor(blockEl) {
     if (!blockEl || !blockEl.classList.contains('ve-active')) return;
     blockEl.classList.remove('ve-active');
@@ -13098,6 +13319,9 @@ window.addEventListener("DOMContentLoaded", () => {
 
   function checkAndFormatCompletedBlocks(editorEl) {
     if (!editorEl || !isVisualModeActive) return;
+    if (editorEl === visualEditor) {
+      visualEditor.querySelectorAll('.ve-column').forEach(col => checkAndFormatCompletedBlocks(col));
+    }
     const sel = window.getSelection();
     const currentActiveLine = sel?.anchorNode ? getLineFromNode(sel.anchorNode) : null;
     if (currentActiveLine && currentActiveLine.closest('.ve-block.ve-active')) return;
@@ -13119,6 +13343,22 @@ window.addEventListener("DOMContentLoaded", () => {
         continue;
       }
       const text = getLineRawText(child);
+
+      // 0. Doppia colonna: converte quando è chiusa e il cursore è fuori dalle sue righe
+      if (editorEl === visualEditor && COLUMNS_OPEN_RE.test(text)) {
+        const end = children.findIndex((c, idx) => idx > i && c.classList.contains('ve-line') && COLUMNS_CLOSE_RE.test(getLineRawText(c)));
+        const nodes = end > i ? children.slice(i, end + 1) : [];
+        if (nodes.length && !nodes.some(n => n.classList.contains('ve-columns') || n.contains(sel?.anchorNode))) {
+          const found = scanColumns(serializeVeNodes(nodes).split('\n'), 0);
+          if (found) {
+            editorEl.insertBefore(createColumnsElement(found), child);
+            nodes.forEach(n => n.remove());
+            changed = true;
+            i = end + 1;
+            continue;
+          }
+        }
+      }
 
       // 1. Fenced Code Block (``` or ~~~)
       const codeMatch = text.match(/^(\s*)(```|~~~)(.*)$/);
@@ -13340,11 +13580,11 @@ window.addEventListener("DOMContentLoaded", () => {
 
   function getLineFromNode(node) {
     if (!node || !visualEditor) return null;
-    if (node === visualEditor) {
-      // Il cursore è sulla radice: (visualEditor, offset) indica una posizione tra i figli
+    if (isVeContainer(node)) {
+      // Il cursore è sulla radice (o su una colonna): l'offset indica una posizione tra i figli
       const sel = window.getSelection();
-      const offset = (sel && sel.anchorNode === visualEditor) ? sel.anchorOffset : 0;
-      const nodes = visualEditor.childNodes;
+      const offset = (sel && sel.anchorNode === node) ? sel.anchorOffset : 0;
+      const nodes = node.childNodes;
       if (nodes.length === 0) return null;
       const atEnd = offset >= nodes.length;
       let child = nodes[Math.min(offset, nodes.length - 1)];
@@ -13390,8 +13630,10 @@ window.addEventListener("DOMContentLoaded", () => {
   }
 
   function getVisualEditorMarkdown() {
-    if (!visualEditor) return '';
-    const children = Array.from(visualEditor.children);
+    return visualEditor ? serializeVeNodes(Array.from(visualEditor.children)) : '';
+  }
+
+  function serializeVeNodes(children) {
     if (children.length === 0) return '';
 
     const parts = [];
@@ -13402,9 +13644,11 @@ window.addEventListener("DOMContentLoaded", () => {
         if (text) parts.push({ text, isBlock: false });
         continue;
       }
-      const isBlock = child.classList && (child.classList.contains('ve-block') || child.classList.contains('ve-blockquote-block') || child.tagName === 'BLOCKQUOTE');
+      const isBlock = child.classList && (child.classList.contains('ve-block') || child.classList.contains('ve-columns') || child.classList.contains('ve-blockquote-block') || child.tagName === 'BLOCKQUOTE');
       let text = '';
-      if (child.tagName === 'BLOCKQUOTE' || (child.classList && child.classList.contains('ve-blockquote-block'))) {
+      if (child.classList && child.classList.contains('ve-columns')) {
+        text = getVeColumnsRaw(child);
+      } else if (child.tagName === 'BLOCKQUOTE' || (child.classList && child.classList.contains('ve-blockquote-block'))) {
         const innerLines = Array.from(child.querySelectorAll('.ve-line'));
         if (innerLines.length > 0) {
           text = innerLines.map(l => getLineRawText(l)).join('\n');
@@ -13460,6 +13704,10 @@ window.addEventListener("DOMContentLoaded", () => {
       return;
     }
 
+    visualEditor.appendChild(buildVeBlocks(blocks));
+  }
+
+  function buildVeBlocks(blocks) {
     const fragment = document.createDocumentFragment();
     for (let bIdx = 0; bIdx < blocks.length; bIdx++) {
       const block = blocks[bIdx];
@@ -13469,6 +13717,8 @@ window.addEventListener("DOMContentLoaded", () => {
         fragment.appendChild(createMathBlockElement(block));
       } else if (block.type === 'table') {
         fragment.appendChild(createTableBlockElement(block));
+      } else if (block.type === 'columns') {
+        fragment.appendChild(createColumnsElement(block));
       } else if (block.type === 'html') {
         fragment.appendChild(createHtmlBlockElement(block));
       } else if (block.type === 'quote') {
@@ -13494,7 +13744,7 @@ window.addEventListener("DOMContentLoaded", () => {
         fragment.appendChild(lineEl);
       }
     }
-    visualEditor.appendChild(fragment);
+    return fragment;
   }
 
   function isVeUiNode(node) {
@@ -14045,6 +14295,7 @@ window.addEventListener("DOMContentLoaded", () => {
   let syncTimeout = null;
   function syncVisualModeToEditor(force = false) {
     if ((!isVisualModeActive && !force) || !editor) return;
+    ensureVeColumnLines();
     const currentMd = getVisualEditorMarkdown();
     if (editor.value !== currentMd) {
       isProgrammaticEdit = true;
@@ -14470,11 +14721,14 @@ window.addEventListener("DOMContentLoaded", () => {
         return;
       }
       const clipboardItems = e.clipboardData?.items || [];
+      const hasPasteContent = !!e.clipboardData?.getData('text/plain') || Array.from(clipboardItems).some(it => it.type.indexOf('image') !== -1);
+      if (hasPasteContent && pasteSel && !pasteSel.isCollapsed) clearVeSelection();
       for (let i = 0; i < clipboardItems.length; i++) {
         const item = clipboardItems[i];
         if (item.type.indexOf('image') !== -1) {
           e.preventDefault();
-          const pasteLineEl = pasteNode ? getLineFromNode(pasteNode) : null;
+          const caretNode = window.getSelection()?.anchorNode;
+          const pasteLineEl = caretNode ? getLineFromNode(caretNode) : null;
 
           if (!currentFilePath) {
             dialog.showMessageBoxSync({
@@ -14571,9 +14825,18 @@ window.addEventListener("DOMContentLoaded", () => {
       }
     });
 
-    visualEditor.addEventListener('beforeinput', () => {
+    visualEditor.addEventListener('beforeinput', (e) => {
       if (typeof isTypewriterActive !== 'undefined' && isTypewriterActive) {
         stopTypewriterEffect();
+      }
+      if (!e.cancelable || e.isComposing) return;
+      if (/^delete(Content|Word|SoftLine|HardLine|EntireSoftLine)/.test(e.inputType)) {
+        if (deleteVeSelection()) e.preventDefault();
+      } else if ((e.inputType === 'insertText' || e.inputType === 'insertReplacementText') && e.data) {
+        if (deleteVeSelection({ typing: true })) {
+          e.preventDefault();
+          document.execCommand('insertText', false, e.data);
+        }
       }
     });
 
@@ -14659,6 +14922,15 @@ window.addEventListener("DOMContentLoaded", () => {
         stopTypewriterEffect();
       }
       const isCmdOrCtrl = e.metaKey || e.ctrlKey;
+      // Accenti e IME: la composizione non si può annullare, quindi la selezione si toglie prima
+      if (!isCmdOrCtrl && !e.isComposing && (e.key === 'Dead' || e.key === 'Process')) {
+        deleteVeSelection({ typing: true });
+      }
+      if (e.key === 'Enter' && !isCmdOrCtrl && !e.isComposing) {
+        const enterSel = window.getSelection();
+        const enterNode = enterSel && !enterSel.isCollapsed ? enterSel.anchorNode : null;
+        if (enterNode && !(enterNode.nodeType === 3 ? enterNode.parentElement : enterNode).closest('.ve-cell')) clearVeSelection();
+      }
       if (isCmdOrCtrl && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         e.stopPropagation();
@@ -14674,6 +14946,9 @@ window.addEventListener("DOMContentLoaded", () => {
         return;
       }
       if (handleTableCellKey(e)) {
+        return;
+      }
+      if (handleVeColumnsKey(e)) {
         return;
       }
       if (handleVeArrowIntoTable(e)) {
@@ -14999,6 +15274,8 @@ window.addEventListener("DOMContentLoaded", () => {
           newLineEl.textContent = afterCaret;
           lineEl.after(newLineEl);
           setCaretOffsetInLine(newLineEl, 0);
+          const codeEditor = newLineEl.closest('.ve-code-editor');
+          if (codeEditor) codeEditor.scrollLeft = 0;
           syncVisualModeToEditor();
           saveVisualSnapshotImmediate();
           return;
@@ -15069,6 +15346,16 @@ window.addEventListener("DOMContentLoaded", () => {
         const rawText = getLineRawText(lineEl);
         const beforeCaret = rawText.slice(0, caretOffset);
         const afterCaret = rawText.slice(caretOffset);
+
+        // ":::columns" + Invio: crea subito le due colonne
+        if (lineEl.parentElement === visualEditor && COLUMNS_OPEN_RE.test(rawText)) {
+          let next = lineEl.nextElementSibling;
+          while (next && !(next.classList.contains('ve-line') && COLUMNS_CLOSE_RE.test(getLineRawText(next)))) next = next.nextElementSibling;
+          if (!next) {
+            insertColumnsInVisualMode(lineEl);
+            return;
+          }
+        }
 
         // Check if completing a table definition (Header row + Separator row |-|-|)
         const prevLineEl = lineEl.previousElementSibling;
@@ -15422,6 +15709,15 @@ window.addEventListener("DOMContentLoaded", () => {
               syncVisualModeToEditor();
               saveVisualSnapshotImmediate();
               return;
+            } else if (prevElem.classList.contains('ve-columns')) {
+              e.preventDefault();
+              if (getLineRawText(lineEl).trim() === '' && lineEl.nextElementSibling) {
+                lineEl.remove();
+                syncVisualModeToEditor();
+                saveVisualSnapshotImmediate();
+              }
+              focusVeColumnEdge(prevElem.lastElementChild, 'end');
+              return;
             } else if (prevElem.classList.contains('ve-table-block')) {
               e.preventDefault();
               if (getLineRawText(lineEl).trim() === '' && visualEditor.children.length > 1) {
@@ -15532,6 +15828,11 @@ window.addEventListener("DOMContentLoaded", () => {
         const currRaw = getLineRawText(lineEl);
         if (caretOffset >= currRaw.length) {
           const nextElem = lineEl.nextElementSibling;
+          if (nextElem && nextElem.classList.contains('ve-columns')) {
+            e.preventDefault();
+            focusVeColumnEdge(nextElem.firstElementChild, 'start');
+            return;
+          }
           if (nextElem && nextElem.classList.contains('ve-table-block')) {
             e.preventDefault();
             focusVeLineAt(nextElem.querySelector('.ve-cell'), 0);
@@ -15795,7 +16096,7 @@ window.addEventListener("DOMContentLoaded", () => {
         // Click a lato di una riga (padding/margini): resta sulla riga cliccata
         if (placeVisualCaretNearPoint(e.clientX, e.clientY)) return;
         const topLines = Array.from(visualEditor.children).filter(el => el.classList.contains('ve-line'));
-        if (topLines.length === 0 || visualEditor.lastElementChild?.classList.contains('ve-block')) {
+        if (topLines.length === 0 || visualEditor.lastElementChild?.matches('.ve-block, .ve-columns')) {
           const newLine = document.createElement('div');
           newLine.className = 've-line';
           newLine.setAttribute('data-ve-line', 'true');
@@ -15836,7 +16137,7 @@ window.addEventListener("DOMContentLoaded", () => {
       if (codePreview) {
         const blockEl = codePreview.closest('.ve-code-block');
         if (blockEl && !blockEl.classList.contains('ve-active')) {
-          activateBlockEditor(blockEl);
+          openVeCodeAtPoint(blockEl, e.clientX, e.clientY);
         }
         return;
       }
@@ -16083,7 +16384,17 @@ window.addEventListener("DOMContentLoaded", () => {
 
     // Unità in ordine di documento: righe editabili o blocchi atomici
     const units = [];
-    for (const top of Array.from(visualEditor.children)) {
+    // Colonne: selezione al loro interno riga per riga, altrimenti il costrutto intero
+    const tops = Array.from(visualEditor.children).flatMap(top => {
+      if (!top.classList.contains('ve-columns')) return [top];
+      if (!top.contains(range.startContainer) && !top.contains(range.endContainer)) return [top];
+      return Array.from(top.querySelectorAll(':scope > .ve-column > *'));
+    });
+    for (const top of tops) {
+      if (top.classList.contains('ve-columns')) {
+        units.push({ el: top, top, isBlock: true, line: false, text: getVeColumnsRaw(top) });
+        continue;
+      }
       const isBlock = top.classList.contains('ve-block') || top.classList.contains('ve-blockquote-block') || top.tagName === 'BLOCKQUOTE';
       if (top.classList.contains('ve-line')) {
         units.push({ el: top, top, isBlock: false, line: true });
@@ -16129,6 +16440,278 @@ window.addEventListener("DOMContentLoaded", () => {
     return out;
   }
 
+  // ===== CANCELLAZIONE DI SELEZIONI SU PIÙ RIGHE =====
+  // Il browser unirebbe il DOM renderizzato, perdendo i delimitatori nascosti (**, $, URL dei link...):
+  // qui si taglia il markdown grezzo delle due righe agli estremi e si toglie ciò che sta in mezzo.
+
+  function veLeadLength(lineEl) {
+    let len = 0;
+    for (const child of Array.from(lineEl.childNodes)) {
+      if (child.nodeType === 1 && isVeUiNode(child)) continue;
+      if (child.nodeType !== 1 || !child.classList.contains('ve-delim')) break;
+      len += veRawLength(child);
+    }
+    return len;
+  }
+
+  // Taglia una riga in un estremo della selezione. Ritorna il markdown che resta (prima o dopo il
+  // punto) e i delimitatori da richiudere/riaprire se il taglio cade dentro grassetto, link, ecc.
+  function cutVeLine(lineEl, container, offset, isEnd) {
+    const text = getLineRawText(lineEl);
+    const lead = veLeadLength(lineEl);
+    if (lead > 0 && lead >= text.length && lineEl.querySelector('img')) {
+      // Immagine: o è tutta selezionata o non lo è
+      const untouched = isEnd ? (container === lineEl && offset === 0) : (container === lineEl && offset >= lineEl.childNodes.length);
+      const keep = untouched ? text : '';
+      return { text, lead: 0, at: untouched === isEnd ? 0 : text.length, keep, delims: [] };
+    }
+    for (let c = container.nodeType === 3 ? container.parentElement : container; c && c !== lineEl; c = c.parentElement) {
+      if (!isVeUiNode(c)) continue;
+      container = c.parentNode;
+      offset = Array.prototype.indexOf.call(container.childNodes, c) + (isEnd ? 1 : 0);
+    }
+    let at = getRangeOffsetInLine(lineEl, container, offset);
+    const tokens = Array.from(lineEl.querySelectorAll('.ve-token')).map(t => {
+      const start = parseInt(t.getAttribute('data-ve-start'), 10);
+      const end = parseInt(t.getAttribute('data-ve-end'), 10);
+      const first = t.firstElementChild;
+      const last = t.lastElementChild;
+      const open = first && first.classList.contains('ve-delim') ? veRawLength(first) : 0;
+      const close = last && last !== first && last.classList.contains('ve-delim') ? veRawLength(last) : 0;
+      return { start, end, open, close, atomic: !!t.querySelector(':scope > [data-ve-ui]') };
+    }).filter(t => !isNaN(t.start) && !isNaN(t.end));
+    // Dall'interno verso l'esterno: mai tagliare dentro una formula o un delimitatore
+    for (const t of tokens.slice().reverse()) {
+      if (at <= t.start || at >= t.end) continue;
+      if (t.atomic) at = isEnd ? t.end : t.start;
+      else if (at <= t.start + t.open) at = t.start;
+      else if (at >= t.end - t.close) at = t.end;
+    }
+    const delims = tokens.filter(t => at > t.start && at < t.end)
+      .map(t => isEnd ? text.slice(t.start, t.start + t.open) : text.slice(t.end - t.close, t.end));
+    return { text, lead, at, keep: isEnd ? text.slice(at) : text.slice(0, at), delims };
+  }
+
+  // Righe e blocchi in ordine di documento, comprese le righe delle citazioni e il contenuto delle colonne
+  function collectVeUnits(container, columns = null) {
+    return Array.from(container.children).flatMap(el => {
+      if (el.classList.contains('ve-columns')) {
+        return Array.from(el.querySelectorAll(':scope > .ve-column')).flatMap(col => collectVeUnits(col, el));
+      }
+      if (el.classList.contains('ve-line')) return [{ kind: 'line', el, container, columns, top: el }];
+      if (el.tagName === 'BLOCKQUOTE') {
+        return Array.from(el.querySelectorAll('.ve-line')).map(l => ({ kind: 'line', el: l, container, columns, top: el }));
+      }
+      const kind = el.classList.contains('ve-table-block') ? 'table' : (el.classList.contains('ve-code-block') ? 'code' : 'atom');
+      return [{ kind, el, container, columns, top: el }];
+    });
+  }
+
+  // Quanto di un elemento è selezionato: 'none', 'part' o 'all'
+  function veSelectedPart(el, range) {
+    const hasStart = el.contains(range.startContainer);
+    const hasEnd = el.contains(range.endContainer);
+    if (!hasStart && !hasEnd) return range.intersectsNode(el) ? 'all' : 'none';
+    const measure = (r) => {
+      const frag = r.cloneContents();
+      return frag.textContent.length + frag.querySelectorAll('img, svg').length;
+    };
+    const inner = document.createRange();
+    inner.selectNodeContents(el);
+    const total = measure(inner);
+    if (hasStart) inner.setStart(range.startContainer, range.startOffset);
+    if (hasEnd) inner.setEnd(range.endContainer, range.endOffset);
+    const selected = measure(inner);
+    if (selected === 0) return 'none';
+    return selected >= total ? 'all' : 'part';
+  }
+
+  // Toglie dal blocco di codice solo il testo selezionato. Ritorna false se non è possibile.
+  function cutVeCodeBlock(el, range) {
+    let body;
+    let from = 0;
+    let to;
+    if (el.classList.contains('ve-active')) {
+      const lines = Array.from(el.querySelectorAll('.ve-code-line'));
+      const texts = lines.map(l => getLineRawText(l));
+      body = texts.join('\n');
+      to = body.length;
+      const position = (node, offset) => {
+        const idx = lines.findIndex(l => l.contains(node));
+        if (idx < 0) return el.querySelector('.ve-code-fence')?.contains(node) ? 0 : body.length;
+        return texts.slice(0, idx).reduce((n, t) => n + t.length + 1, 0) + getRangeOffsetInLine(lines[idx], node, offset);
+      };
+      if (el.contains(range.startContainer)) from = position(range.startContainer, range.startOffset);
+      if (el.contains(range.endContainer)) to = position(range.endContainer, range.endOffset);
+    } else {
+      const code = el.querySelector('code');
+      if (!code) return false;
+      body = code.textContent;
+      to = body.length;
+      const position = (node, offset) => {
+        const r = document.createRange();
+        r.selectNodeContents(code);
+        r.setEnd(node, offset);
+        return r.toString().length;
+      };
+      if (code.contains(range.startContainer)) from = position(range.startContainer, range.startOffset);
+      if (code.contains(range.endContainer)) to = position(range.endContainer, range.endOffset);
+      if ((el.getAttribute('data-ve-raw') || '').split('\n').slice(1, -1).join('\n') !== body) return false;
+    }
+    const rawLines = (el.getAttribute('data-ve-raw') || '').split('\n');
+    const newBody = body.slice(0, from) + body.slice(to);
+    const lines = [rawLines[0], ...newBody.split('\n'), rawLines[rawLines.length - 1]];
+    const lang = (rawLines[0].match(/^\s*(?:```|~~~)(.*)$/)?.[1] || '').trim();
+    if (currentActiveBlockEl === el) currentActiveBlockEl = null;
+    el.replaceWith(createCodeBlockElement({ type: 'code', lang, raw: lines.join('\n'), lines }));
+    return true;
+  }
+
+  // Cancella la selezione corrente se tocca più righe o blocchi. Ritorna false quando può pensarci
+  // il browser (selezione dentro una sola riga, cella o blocco). Con typing il testo sta per essere
+  // sostituito: si conserva il marcatore della riga (#, -, 1.) e l'undo resta un passo unico.
+  function deleteVeSelection({ typing = false } = {}) {
+    const sel = window.getSelection();
+    if (!visualEditor || !sel || sel.rangeCount === 0 || sel.isCollapsed) return false;
+    const range = sel.getRangeAt(0).cloneRange();
+    if (!visualEditor.contains(range.startContainer) || !visualEditor.contains(range.endContainer)) return false;
+    const closest = (node, css) => (node.nodeType === 3 ? node.parentElement : node).closest(css);
+    for (const css of ['.ve-line', '.ve-block']) {
+      const a = closest(range.startContainer, css);
+      if (a && a === closest(range.endContainer, css) && !(css === '.ve-block' && a.classList.contains('ve-table-block'))) return false;
+    }
+
+    const all = collectVeUnits(visualEditor);
+    const isLineWith = (u, node) => u.kind === 'line' && u.el.contains(node);
+    const first = all.find(u => isLineWith(u, range.startContainer)) || null;
+    const last = all.find(u => isLineWith(u, range.endContainer)) || null;
+    const touched = all.map(u => ({ ...u, part: u === first || u === last ? 'edge' : veSelectedPart(u.el, range) })).filter(u => u.part !== 'none');
+    if (touched.length === 0) return false;
+
+    finalizeVisualTypingBurst();
+    const head = first ? cutVeLine(first.el, range.startContainer, range.startOffset, false) : null;
+    const tail = last ? cutVeLine(last.el, range.endContainer, range.endOffset, true) : null;
+    const headAtStart = !!head && head.at <= head.lead;
+    const tailAtStart = !!tail && tail.at <= tail.lead;
+    const tailEmpty = !!tail && tail.at >= tail.text.length;
+    const everything = touched.length === all.length && (!head || headAtStart) && (!tail || tailEmpty);
+    // Colonne selezionate per intero: si toglie il costrutto, non solo il contenuto
+    const wholeColumns = new Set(touched.map(u => u.columns).filter(Boolean));
+    for (const cols of Array.from(wholeColumns)) {
+      const covered = all.filter(u => u.columns === cols).every(u => {
+        if (u === first) return headAtStart;
+        if (u === last) return tailEmpty;
+        return touched.some(t => t.el === u.el && t.part === 'all');
+      });
+      if (!covered) wholeColumns.delete(cols);
+    }
+
+    const anchorTop = touched[0].columns && wholeColumns.has(touched[0].columns) ? touched[0].columns : touched[0].top;
+    const anchor = document.createComment('');
+    anchorTop.before(anchor);
+
+    for (const u of touched) {
+      if (u.part === 'edge') continue;
+      if (u.part === 'part' && u.kind === 'table') {
+        // Come in un foglio di calcolo: si svuotano le celle selezionate, la tabella resta
+        const cells = Array.from(u.el.querySelectorAll('.ve-cell'));
+        const picked = cells.filter(c => veSelectedPart(c, range) !== 'none');
+        if (picked.length < cells.length) {
+          picked.forEach(c => renderVeLine(c, '', false, -1));
+          continue;
+        }
+      }
+      if (u.part === 'part' && u.kind === 'code' && cutVeCodeBlock(u.el, range)) continue;
+      if (currentActiveBlockEl === u.el) currentActiveBlockEl = null;
+      u.el.remove();
+    }
+
+    // Sposta gli spazi fuori dai delimitatori aggiunti: "**testo **" non è grassetto in markdown
+    const closeHead = (keep, delims) => {
+      if (!delims.length) return keep;
+      const body = keep.trimEnd();
+      return body + delims.slice().reverse().join('') + keep.slice(body.length);
+    };
+    const openTail = (keep, delims) => {
+      if (!delims.length) return keep;
+      const body = keep.trimStart();
+      return keep.slice(0, keep.length - body.length) + delims.join('') + body;
+    };
+    const tailText = () => openTail(tailAtStart ? tail.text.slice(tail.lead) : tail.keep, tail.delims);
+
+    let caretLine = null;
+    let caretAt = 0;
+    const joined = !!first && !!last && first.container === last.container;
+    if (head) {
+      let raw = headAtStart ? head.text.slice(0, head.lead) : head.keep;
+      caretLine = first.el;
+      if (headAtStart && (!joined || tailAtStart || tailEmpty)) {
+        // Riga selezionata dall'inizio alla fine (anche con triplo clic): resta vuota
+        if (!typing || everything) raw = '';
+        caretAt = raw.length;
+        if (joined && !tailAtStart) last.el.remove();
+      } else if (joined) {
+        // Stesso delimitatore ai due lati del taglio: si fondono in un unico tratto
+        while (head.delims.length && tail.delims.length && head.delims[0] === tail.delims[0]) {
+          head.delims.shift();
+          tail.delims.shift();
+        }
+        raw = closeHead(raw, head.delims);
+        caretAt = raw.length;
+        raw += tailText();
+        last.el.remove();
+      } else {
+        raw = closeHead(raw, head.delims);
+        caretAt = raw.length;
+      }
+      renderVeLine(first.el, raw, true, caretAt);
+    }
+    if (tail && !joined) {
+      const marker = tail.text.slice(0, tail.lead);
+      const raw = tailEmpty ? '' : marker + tailText();
+      renderVeLine(last.el, raw, !head, raw ? marker.length : 0);
+      if (!caretLine) {
+        caretLine = last.el;
+        caretAt = raw ? marker.length : 0;
+      }
+    }
+    wholeColumns.forEach(cols => {
+      if (caretLine && cols.contains(caretLine)) {
+        // Le colonne spariscono: la riga col cursore esce e prende il loro posto
+        cols.before(caretLine);
+      }
+      cols.remove();
+    });
+    visualEditor.querySelectorAll('blockquote.ve-blockquote-block').forEach(bq => {
+      if (!bq.querySelector('.ve-line')) bq.remove();
+    });
+    ensureVeColumnLines();
+    if (!caretLine || !caretLine.isConnected) {
+      const survivor = anchor.nextElementSibling;
+      const reuse = survivor && survivor.classList.contains('ve-line') && getLineRawText(survivor) === '';
+      caretLine = reuse ? survivor : createEmptyVeLine();
+      caretAt = 0;
+      if (!reuse) {
+        if (anchorTop.isConnected) anchorTop.after(caretLine);
+        else anchor.after(caretLine);
+      }
+    }
+    anchor.remove();
+
+    focusVeLineAt(caretLine, caretAt);
+    if (!typing) checkAndFormatCompletedBlocks(visualEditor);
+    syncVisualModeToEditor();
+    if (!typing) saveVisualSnapshotImmediate();
+    return true;
+  }
+
+  // Svuota la selezione prima di inserire altro (Invio, incolla)
+  function clearVeSelection() {
+    if (deleteVeSelection({ typing: true })) return;
+    const sel = window.getSelection();
+    if (sel && !sel.isCollapsed) document.execCommand('delete');
+  }
+
   function handleVisualCopy(e, isCut) {
     if (!isVisualModeActive || !visualEditor) return;
     const sel = window.getSelection();
@@ -16145,7 +16728,7 @@ window.addEventListener("DOMContentLoaded", () => {
     if (md === null) return;
     e.preventDefault();
     e.clipboardData.setData('text/plain', md);
-    if (isCut) {
+    if (isCut && !deleteVeSelection()) {
       document.execCommand('delete');
     }
   }
@@ -16397,7 +16980,7 @@ window.addEventListener("DOMContentLoaded", () => {
         }
         if (placeVisualCaretNearPoint(e.clientX, e.clientY)) return;
         const topLines = Array.from(visualEditor.children).filter(el => el.classList.contains('ve-line'));
-        if (topLines.length === 0 || visualEditor.lastElementChild?.classList.contains('ve-block')) {
+        if (topLines.length === 0 || visualEditor.lastElementChild?.matches('.ve-block, .ve-columns')) {
           const newLine = document.createElement('div');
           newLine.className = 've-line';
           newLine.setAttribute('data-ve-line', 'true');
