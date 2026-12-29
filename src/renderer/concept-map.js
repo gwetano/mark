@@ -24,7 +24,15 @@ const GRAPH_CONFIG = {
   // Animazione Idle Dinamica (moto orbitale fluido dei cluster)
   dynamicIdleSpeed: 0.95,     // Frequenza oscillazione idle
   dynamicIdleForce: 1.30,     // Forza spinta di galleggiamento orbitale idle
-  dynamicOrbitalSwirl: 0.90   // Forza di rotazione orbitale costante
+  dynamicOrbitalSwirl: 0.90,  // Forza di rotazione orbitale costante
+
+  // Hover: rallentamento vicino ai nodi e permanenza del menu (distanze in px a schermo)
+  hoverSlowRadius: 120,       // Distanza dal nodo a cui l'animazione inizia a rallentare
+  hoverSlowMinSpeed: 0.08,    // Velocità minima (0-1) subito prima di agganciare il nodo
+  hoverEnterMargin: 8,        // Margine attorno al nodo per agganciarlo
+  hoverExitMargin: 20,        // Margine, più ampio, oltre cui il nodo viene sganciato
+  hoverHoldMs: 350,           // Attesa prima di sganciare: dà il tempo di raggiungere il menu
+  hoverPointerIdleMs: 1500    // Mouse fermo da più di così: non influenza più l'animazione
 };
 
 // ====== DEFAULT PHYSICS SETTINGS ======
@@ -531,6 +539,12 @@ class ConceptGraphSimulation {
     this.draggedNode = null;
     this.hoveredNode = null;
     this.hoveredEdge = null;
+    this.isHoverFrozen = false;   // true mentre il puntatore è sul menu del nodo
+    this.hoverReleaseTimer = null;
+    this.pointer = null;          // ultima posizione sul canvas { x, y, clientX, clientY, time }
+    this.timeScale = 1;           // velocità corrente dell'animazione (0 = ferma)
+    this.idleTime = 0;            // tempo dell'animazione idle, avanza secondo timeScale
+    this.lastStepTime = 0;
     this.activeSearchQuery = '';
     this.matchedNodeIds = new Set();
 
@@ -952,7 +966,7 @@ class ConceptGraphSimulation {
       clickStartTime = Date.now();
 
       const worldPos = this.screenToWorld(mouseX, mouseY);
-      const hitNode = this.hitTestNode(worldPos.x, worldPos.y);
+      const hitNode = this.pickNode(mouseX, mouseY);
 
       if (hitNode) {
         this.draggedNode = hitNode;
@@ -978,6 +992,7 @@ class ConceptGraphSimulation {
         this.draggedNode.y = worldPos.y;
         this.draggedNode.vx = 0;
         this.draggedNode.vy = 0;
+        this.pointer = { x: mouseX, y: mouseY, clientX: e.clientX, clientY: e.clientY, time: performance.now() };
         this.wake();
         return;
       }
@@ -989,38 +1004,15 @@ class ConceptGraphSimulation {
         return;
       }
 
-      // Hover detection
-      if (mouseX >= 0 && mouseX <= rect.width && mouseY >= 0 && mouseY <= rect.height) {
-        const worldPos = this.screenToWorld(mouseX, mouseY);
-        const hitNode = this.hitTestNode(worldPos.x, worldPos.y);
-        const hitEdge = hitNode ? null : this.hitTestEdge(worldPos.x, worldPos.y);
-
-        let changed = false;
-        if (hitNode !== this.hoveredNode) {
-          this.hoveredNode = hitNode;
-          changed = true;
-          if (typeof this.options.onNodeHover === 'function') {
-            this.options.onNodeHover(hitNode, e.clientX, e.clientY);
-          }
-        }
-        if (hitEdge !== this.hoveredEdge) {
-          this.hoveredEdge = hitEdge;
-          changed = true;
-          if (typeof this.options.onEdgeHover === 'function') {
-            this.options.onEdgeHover(hitEdge, e.clientX, e.clientY);
-          }
-        }
-
-        if (hitNode) {
-          c.style.cursor = 'pointer';
-        } else if (hitEdge) {
-          c.style.cursor = 'pointer';
-        } else {
-          c.style.cursor = 'default';
-        }
-
-        if (changed) this.wake();
+      // Sopra il menu del nodo o altri controlli il canvas non va interrogato
+      if (e.target !== c) {
+        this.pointer = null;
+        this.setHoveredEdge(null);
+        this.releaseHover();
+        return;
       }
+      this.pointer = { x: mouseX, y: mouseY, clientX: e.clientX, clientY: e.clientY, time: performance.now() };
+      this.updateHover(true);
     });
 
     window.addEventListener('mouseup', (e) => {
@@ -1070,7 +1062,7 @@ class ConceptGraphSimulation {
       const mouseX = e.clientX - rect.left;
       const mouseY = e.clientY - rect.top;
       const worldPos = this.screenToWorld(mouseX, mouseY);
-      const hitNode = this.hitTestNode(worldPos.x, worldPos.y);
+      const hitNode = this.pickNode(mouseX, mouseY);
       const hitEdge = hitNode ? null : this.hitTestEdge(worldPos.x, worldPos.y);
       if (typeof this.options.onContextMenu === 'function') {
         this.options.onContextMenu(hitNode, hitEdge, e);
@@ -1079,22 +1071,131 @@ class ConceptGraphSimulation {
 
     c.addEventListener('dblclick', (e) => {
       const rect = c.getBoundingClientRect();
-      const worldPos = this.screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
-      const hitNode = this.hitTestNode(worldPos.x, worldPos.y);
+      const hitNode = this.pickNode(e.clientX - rect.left, e.clientY - rect.top);
       if (hitNode && typeof this.options.onNodeDoubleClick === 'function') {
         this.options.onNodeDoubleClick(hitNode);
       }
     });
 
     c.addEventListener('mouseleave', () => {
-      if (this.hoveredNode || this.hoveredEdge) {
-        this.hoveredNode = null;
-        this.hoveredEdge = null;
-        if (typeof this.options.onNodeHover === 'function') this.options.onNodeHover(null);
-        if (typeof this.options.onEdgeHover === 'function') this.options.onEdgeHover(null);
-        this.wake();
-      }
+      this.pointer = null;
+      this.setHoveredEdge(null);
+      this.releaseHover();
     });
+  }
+
+  // ====== HOVER ======
+  // Distanza in px a schermo tra un punto del canvas e il bordo del nodo (negativa se dentro)
+  screenDistanceToNode(node, sx, sy) {
+    const p = this.worldToScreen(node.x, node.y);
+    return Math.hypot(sx - p.x, sy - p.y) - node.radius * this.scale;
+  }
+
+  findNearestNode(sx, sy) {
+    let node = null;
+    let distance = Infinity;
+    for (const n of this.nodes) {
+      if (!this.isNodeVisible(n)) continue;
+      const d = this.screenDistanceToNode(n, sx, sy);
+      if (d < distance) {
+        distance = d;
+        node = n;
+      }
+    }
+    return { node, distance };
+  }
+
+  // Aggiorna nodo (e collegamento) sotto il puntatore. Un nodo agganciato resta tale
+  // entro un margine più ampio, così piccoli spostamenti non fanno ripartire il grafo.
+  updateHover(includeEdges) {
+    const p = this.pointer;
+    if (!p) return;
+    const nearest = this.findNearestNode(p.x, p.y);
+    let hit = nearest.distance <= GRAPH_CONFIG.hoverEnterMargin ? nearest.node : null;
+    if (!hit && this.hoveredNode && this.isNodeVisible(this.hoveredNode) &&
+        this.screenDistanceToNode(this.hoveredNode, p.x, p.y) <= GRAPH_CONFIG.hoverExitMargin) {
+      hit = this.hoveredNode;
+    }
+
+    if (hit) {
+      this.cancelHoverRelease();
+      this.setHoveredEdge(null);
+      if (hit !== this.hoveredNode) {
+        this.hoveredNode = hit;
+        if (typeof this.options.onNodeHover === 'function') {
+          this.options.onNodeHover(hit, p.clientX, p.clientY);
+        }
+        this.wake(0.01);
+      }
+    } else if (this.hoveredNode) {
+      // In attesa dello sgancio: i collegamenti attraversati non devono sostituire il menu
+      this.releaseHover();
+    } else if (includeEdges) {
+      const w = this.screenToWorld(p.x, p.y);
+      this.setHoveredEdge(this.hitTestEdge(w.x, w.y), p.clientX, p.clientY);
+    }
+    this.canvas.style.cursor = (hit || this.hoveredEdge) ? 'pointer' : 'default';
+  }
+
+  setHoveredEdge(edge, clientX, clientY) {
+    if (edge === this.hoveredEdge) return;
+    this.hoveredEdge = edge;
+    if (typeof this.options.onEdgeHover === 'function') {
+      this.options.onEdgeHover(edge, clientX, clientY);
+    }
+    this.wake(0.01);
+  }
+
+  cancelHoverRelease() {
+    clearTimeout(this.hoverReleaseTimer);
+    this.hoverReleaseTimer = null;
+  }
+
+  // Sgancia il nodo dopo una breve attesa, a meno che il puntatore torni sul nodo o sul menu
+  releaseHover() {
+    if (!this.hoveredNode || this.isHoverFrozen || this.hoverReleaseTimer) return;
+    this.hoverReleaseTimer = setTimeout(() => this.clearHover(), GRAPH_CONFIG.hoverHoldMs);
+  }
+
+  clearHover() {
+    this.cancelHoverRelease();
+    this.isHoverFrozen = false;
+    if (!this.hoveredNode) return;
+    this.hoveredNode = null;
+    if (typeof this.options.onNodeHover === 'function') this.options.onNodeHover(null);
+    this.wake(0.01);
+  }
+
+  // Il puntatore è entrato/uscito dal menu del nodo
+  setHoverFrozen(frozen, node = null) {
+    this.isHoverFrozen = !!frozen;
+    if (frozen) {
+      this.cancelHoverRelease();
+      if (node) this.hoveredNode = node;
+      this.wake(0.01);
+    } else {
+      this.releaseHover();
+    }
+  }
+
+  // Velocità desiderata: 1 lontano dai nodi, sempre più bassa avvicinandosi, 0 in hover
+  getTargetTimeScale() {
+    if (this.draggedNode) return 1;
+    if (this.isHoverFrozen || (this.hoveredNode && this.isNodeVisible(this.hoveredNode))) return 0;
+    const p = this.pointer;
+    if (!p || this.isPanning || performance.now() - p.time > GRAPH_CONFIG.hoverPointerIdleMs) return 1;
+    const { distance } = this.findNearestNode(p.x, p.y);
+    const { hoverEnterMargin: near, hoverSlowRadius: far, hoverSlowMinSpeed: min } = GRAPH_CONFIG;
+    const k = Math.min(1, Math.max(0, (distance - near) / (far - near)));
+    return min + (1 - min) * k * k * (3 - 2 * k);
+  }
+
+  updateTimeScale() {
+    const target = this.getTargetTimeScale();
+    // Frena in fretta, riparte gradualmente
+    const ease = this.draggedNode ? 1 : (target < this.timeScale ? 0.3 : 0.05);
+    this.timeScale += (target - this.timeScale) * ease;
+    if (Math.abs(target - this.timeScale) < 0.01) this.timeScale = target;
   }
 
   screenToWorld(sx, sy) {
@@ -1111,16 +1212,10 @@ class ConceptGraphSimulation {
     };
   }
 
-  hitTestNode(wx, wy) {
-    for (let i = this.nodes.length - 1; i >= 0; i--) {
-      const n = this.nodes[i];
-      if (!this.isNodeVisible(n)) continue;
-      const dist = Math.hypot(wx - n.x, wy - n.y);
-      if (dist <= n.radius + 4) {
-        return n;
-      }
-    }
-    return null;
+  // Nodo cliccabile nel punto indicato: stessa area usata per l'hover
+  pickNode(sx, sy) {
+    const { node, distance } = this.findNearestNode(sx, sy);
+    return distance <= GRAPH_CONFIG.hoverEnterMargin ? node : null;
   }
 
   hitTestEdge(wx, wy) {
@@ -1219,7 +1314,8 @@ class ConceptGraphSimulation {
   updateFollowCamera() {
     const fit = this.computeFitTransform();
     if (!fit) return;
-    const ease = 0.1;
+    // Anche la camera rallenta e si ferma, altrimenti i nodi si sposterebbero sotto il puntatore
+    const ease = 0.1 * this.timeScale;
     // Interpola la scala, poi centra il punto medio del grafo con la scala corrente:
     // così il centro non "ondeggia" mentre lo zoom converge.
     this.scale += (fit.scale - this.scale) * ease;
@@ -1243,14 +1339,20 @@ class ConceptGraphSimulation {
     const count = nodes.length;
     if (count === 0) return 0;
 
-    // Se stiamo facendo hover su un nodo o sul suo popup informativo, congela l'animazione
-    if ((this.hoveredNode || this.isHoverFrozen) && !this.draggedNode) {
-      for (let i = 0; i < count; i++) {
-        nodes[i].vx = 0;
-        nodes[i].vy = 0;
-      }
-      return this.alpha;
+    const now = performance.now();
+    const dt = Math.min(now - this.lastStepTime, 50);
+    this.lastStepTime = now;
+
+    // Il mouse è fermo ma i nodi si muovono: ricontrolla se uno è arrivato sotto il puntatore
+    if (this.pointer && !this.draggedNode && !this.isPanning &&
+        now - this.pointer.time < GRAPH_CONFIG.hoverPointerIdleMs) {
+      this.updateHover(false);
     }
+
+    this.updateTimeScale();
+    const timeScale = this.timeScale;
+    this.idleTime += dt * 0.001 * timeScale;
+    if (timeScale === 0) return this.alpha;
 
     const repulsion = this.physics.repulsion || 220;
     const linkDist = this.physics.linkDistance || 130;
@@ -1335,17 +1437,17 @@ class ConceptGraphSimulation {
           n.vy = (n.vy / speed) * maxSpeed;
         }
 
-        n.x += n.vx;
-        n.y += n.vy;
+        n.x += n.vx * timeScale;
+        n.y += n.vy * timeScale;
       }
 
       // Annealing decay progressivo
-      this.alpha *= (1 - this.alphaDecay);
+      this.alpha *= (1 - this.alphaDecay * timeScale);
     }
 
     // 4. Dynamic Idle Orbital Floating Motion (moto orbitale e oscillazione fluida dei cluster)
     if (this.physics.dynamicIdle) {
-      const t = performance.now() * 0.001 * GRAPH_CONFIG.dynamicIdleSpeed;
+      const t = this.idleTime * GRAPH_CONFIG.dynamicIdleSpeed;
       const count = nodes.length;
 
       // Mantiene una costante e dolce vitalità alla rete di molle per un moto fluido e coeso

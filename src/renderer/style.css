@@ -7752,7 +7752,11 @@ body.dark .cm-segmented-btn.active {
   white-space: normal;
   word-break: break-word;
   user-select: none;
-  transition: transform 0.16s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.16s ease, border-color 0.16s ease, max-width 0.16s ease, padding 0.16s ease;
+  transition: transform 0.16s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.16s ease, border-color 0.16s ease;
+  box-sizing: border-box;
+  width: max-content;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .concept-map-tooltip.interactive {

@@ -9219,10 +9219,9 @@ window.addEventListener("DOMContentLoaded", () => {
     }
 
     if (conceptMapSim) {
-      conceptMapSim.hoveredNode = null;
       conceptMapSim.hoveredEdge = null;
     }
-    updateConceptMapTooltip(null, null);
+    hideConceptMapTooltip();
   }
 
   function toggleConceptMap() {
@@ -9290,9 +9289,8 @@ window.addEventListener("DOMContentLoaded", () => {
     if (!conceptMapSim) {
       conceptMapSim = new conceptMapModule.ConceptGraphSimulation(canvas, {
         onNodeClick: (node) => {
+          hideConceptMapTooltip();
           openFileInTab(node.path);
-          conceptMapSim.hoveredNode = node;
-          conceptMapSim.wake();
         },
         onNodeDoubleClick: (node) => {
           openFileInTab(node.path);
@@ -9342,6 +9340,7 @@ window.addEventListener("DOMContentLoaded", () => {
   let activeTooltipNode = null;
   let tooltipHideTimer = null;
   let isTooltipInteractive = false;
+  let tooltipAnchor = null;
   let tooltipListenersAttached = false;
 
   function hideConceptMapTooltip() {
@@ -9351,10 +9350,37 @@ window.addEventListener("DOMContentLoaded", () => {
     tooltip.classList.remove('interactive');
     isTooltipInteractive = false;
     activeTooltipNode = null;
-    if (conceptMapSim && conceptMapSim.hoveredNode) {
-      conceptMapSim.hoveredNode = null;
-      conceptMapSim.wake();
+    clearTimeout(tooltipHideTimer);
+    tooltipHideTimer = null;
+    if (conceptMapSim) conceptMapSim.clearHover();
+  }
+
+  // Posiziona il menu accanto al puntatore usando le sue dimensioni reali,
+  // spostandolo quanto serve per restare dentro la mappa.
+  function placeConceptMapTooltip(clientX, clientY) {
+    const tooltip = document.getElementById('concept-map-tooltip');
+    const viewport = document.getElementById('concept-map-viewport');
+    if (!tooltip || !viewport) return;
+    const GAP = 14;
+    const EDGE = 12;
+    const MAX_WIDTH = 320; // larghezza massima del menu espanso
+    const rect = viewport.getBoundingClientRect();
+
+    tooltip.style.maxHeight = `${Math.max(80, rect.height - EDGE * 2)}px`;
+    if (clientX !== undefined && clientY !== undefined) {
+      const x = clientX - rect.left;
+      // Il lato si decide sulla larghezza massima, così non cambia quando il menu si espande
+      tooltipAnchor = { x, top: clientY - rect.top + GAP, onLeft: x + GAP + MAX_WIDTH + EDGE > rect.width };
+      tooltip.style.left = '0px'; // misura senza il vincolo del bordo destro
     }
+    if (!tooltipAnchor) return;
+
+    const width = tooltip.offsetWidth;
+    const height = tooltip.offsetHeight;
+    const left = tooltipAnchor.onLeft ? tooltipAnchor.x - GAP - width : tooltipAnchor.x + GAP;
+    tooltipAnchor.top = Math.max(EDGE, Math.min(tooltipAnchor.top, rect.height - height - EDGE));
+    tooltip.style.left = `${Math.max(EDGE, Math.min(left, rect.width - width - EDGE))}px`;
+    tooltip.style.top = `${tooltipAnchor.top}px`;
   }
 
   function renderInteractiveTooltipNode(node) {
@@ -9402,6 +9428,7 @@ window.addEventListener("DOMContentLoaded", () => {
       ${headingsHtml}
     `;
     tooltip.classList.add('interactive');
+    placeConceptMapTooltip();
   }
 
   function setupTooltipEvents() {
@@ -9419,18 +9446,15 @@ window.addEventListener("DOMContentLoaded", () => {
         isTooltipInteractive = true;
         renderInteractiveTooltipNode(activeTooltipNode);
         if (conceptMapSim) {
-          conceptMapSim.hoveredNode = activeTooltipNode;
-          conceptMapSim.wake();
+          conceptMapSim.setHoverFrozen(true, activeTooltipNode);
         }
       }
     });
 
     tooltip.addEventListener('mouseleave', () => {
       isTooltipInteractive = false;
-      if (tooltipHideTimer) clearTimeout(tooltipHideTimer);
-      tooltipHideTimer = setTimeout(() => {
-        hideConceptMapTooltip();
-      }, 200);
+      // La simulazione chiude il menu dopo una breve attesa, se il puntatore non torna
+      if (conceptMapSim) conceptMapSim.setHoverFrozen(false);
     });
 
     tooltip.addEventListener('click', (e) => {
@@ -9486,16 +9510,8 @@ window.addEventListener("DOMContentLoaded", () => {
         tooltip.classList.remove('interactive');
       }
 
-      const viewportRect = document.getElementById('concept-map-viewport')?.getBoundingClientRect();
-      if (viewportRect && clientX !== undefined && clientY !== undefined) {
-        let x = clientX - viewportRect.left + 14;
-        let y = clientY - viewportRect.top + 14;
-        if (x + 300 > viewportRect.width) x -= 310;
-        if (y + 140 > viewportRect.height) y -= 150;
-        tooltip.style.left = `${Math.max(8, x)}px`;
-        tooltip.style.top = `${Math.max(8, y)}px`;
-      }
       tooltip.classList.remove('hidden');
+      placeConceptMapTooltip(clientX, clientY);
     } else if (edge) {
       if (tooltipHideTimer) {
         clearTimeout(tooltipHideTimer);
@@ -9525,18 +9541,11 @@ window.addEventListener("DOMContentLoaded", () => {
 
       tooltip.innerHTML = reasonsList;
 
-      const viewportRect = document.getElementById('concept-map-viewport')?.getBoundingClientRect();
-      if (viewportRect && clientX !== undefined && clientY !== undefined) {
-        let x = clientX - viewportRect.left + 14;
-        let y = clientY - viewportRect.top + 14;
-        if (x + 260 > viewportRect.width) x -= 270;
-        if (y + 100 > viewportRect.height) y -= 110;
-        tooltip.style.left = `${Math.max(8, x)}px`;
-        tooltip.style.top = `${Math.max(8, y)}px`;
-      }
       tooltip.classList.remove('hidden');
+      placeConceptMapTooltip(clientX, clientY);
     } else {
-      if (isTooltipInteractive) {
+      // Un nodo è ancora agganciato (o il puntatore è sul menu): non chiudere
+      if (isTooltipInteractive || (conceptMapSim && conceptMapSim.hoveredNode)) {
         return;
       }
       if (tooltipHideTimer) clearTimeout(tooltipHideTimer);
@@ -9544,7 +9553,7 @@ window.addEventListener("DOMContentLoaded", () => {
         if (!isTooltipInteractive) {
           hideConceptMapTooltip();
         }
-      }, 220);
+      }, 100);
     }
   }
 
