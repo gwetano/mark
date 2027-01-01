@@ -3,6 +3,7 @@
     "version": "3.2.0",
     "description": "Editor Markdown",
     "main": "src/main/main.js",
+    "desktopName": "mark.desktop",
     "scripts": {
         "start": "electron .",
         "build": "electron-builder"
@@ -69,6 +70,8 @@
         },
         "linux": {
             "icon": "build/mark.png",
+            "category": "Utility",
+            "syncDesktopName": true,
             "target": [
                 "AppImage",
                 "dir"

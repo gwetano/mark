@@ -7,7 +7,8 @@ cd "$(dirname "$0")/.." || exit 1
 DIST_DIR="$PWD/dist/linux-unpacked"
 APPIMAGE_PATH="$DIST_DIR/mark"
 INSTALL_DIR="/opt/mark"
-DESKTOP_FILE="$HOME/.local/share/applications/Mark.desktop"
+# Il nome deve coincidere con "desktopName" in package.json, altrimenti la barra non trova l'icona
+DESKTOP_FILE="$HOME/.local/share/applications/mark.desktop"
 BIN_DIR="/usr/local/bin"
 
 # Copia l'icona nella directory delle icone locali
@@ -100,6 +101,9 @@ EOF
   echo ""
 done
 
+# Rimuove la voce creata dalle versioni precedenti dello script
+rm -f "$HOME/.local/share/applications/Mark.desktop"
+
 cat <<EOF > "$DESKTOP_FILE"
 [Desktop Entry]
 Version=1.0
@@ -110,6 +114,7 @@ Icon=mark
 Terminal=false
 Type=Application
 Categories=Utility;
+StartupWMClass=mark
 EOF
 chmod +x "$DESKTOP_FILE"
 update-desktop-database ~/.local/share/applications/

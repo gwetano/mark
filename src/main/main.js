@@ -180,6 +180,10 @@ function createWindow() {
     ...(isMac
       ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 15, y: 19 } }
       : { frame: false }),
+    // Su Linux l'icona della finestra non arriva dall'eseguibile, va indicata qui
+    ...(process.platform === 'linux'
+      ? { icon: path.join(__dirname, '../../assets/images/icon.png') }
+      : {}),
     webPreferences: {
       nodeIntegration: true,
       contextIsolation: false,
