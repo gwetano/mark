@@ -13947,8 +13947,16 @@ window.addEventListener("DOMContentLoaded", () => {
     return text.replace(/\r?\n$/, '');
   }
 
+  // Testo caricato e sua serializzazione: la visual mode uniforma le righe vuote attorno ai blocchi,
+  // quindi finché nulla cambia si restituisce il testo originale
+  let veLoadedSource = { text: '', serialized: '' };
+
   function getVisualEditorMarkdown() {
-    return visualEditor ? serializeVeNodes(Array.from(visualEditor.children)) : '';
+    if (!visualEditor) return '';
+    const serialized = serializeVeNodes(Array.from(visualEditor.children));
+    if (serialized === veLoadedSource.serialized) return veLoadedSource.text;
+    const endsWithBlock = visualEditor.lastElementChild?.matches('.ve-block, .ve-columns, .ve-blockquote-block, blockquote');
+    return endsWithBlock && veLoadedSource.text.endsWith('\n') && !serialized.endsWith('\n') ? serialized + '\n' : serialized;
   }
 
   function serializeVeNodes(children) {
@@ -14019,10 +14027,10 @@ window.addEventListener("DOMContentLoaded", () => {
       emptyLine.setAttribute('data-ve-line', 'true');
       emptyLine.innerHTML = '<br>';
       visualEditor.appendChild(emptyLine);
-      return;
+    } else {
+      visualEditor.appendChild(buildVeBlocks(blocks));
     }
-
-    visualEditor.appendChild(buildVeBlocks(blocks));
+    veLoadedSource = { text: markdownText, serialized: serializeVeNodes(Array.from(visualEditor.children)) };
   }
 
   function buildVeBlocks(blocks) {
