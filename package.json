@@ -53,7 +53,7 @@
             "target": [
                 "nsis"
             ],
-            "signAndEditExecutable": false
+            "signExecutable": false
         },
         "nsis": {
             "oneClick": true,
