@@ -37573,6 +37573,12 @@ var FontRendererFactory = function FontRendererFactoryClosure() {
         } else {
           arg1 = code[i++];
           arg2 = code[i++];
+          // Mark: gli spostamenti a un byte hanno il segno. Senza questo i puntini
+          // di "i" e "j" finivano troppo a destra nell'anteprima PDF.
+          if (flags & 0x02) {
+            arg1 = arg1 << 24 >> 24;
+            arg2 = arg2 << 24 >> 24;
+          }
         }
         if (flags & 0x02) {
           x = arg1;
