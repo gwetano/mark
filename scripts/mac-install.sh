@@ -17,7 +17,16 @@ progress_bar() {
   printf "] %d%%\r" "$percent"
 }
 
-steps=("Aggiornamento Homebrew" "Installazione Node.js" "Installazione dipendenze" "Build app" "Creazione DMG" "Installazione completata")
+# Interrompe l'installazione mostrando il motivo
+fail() {
+  echo ""
+  echo "Errore: $1" >&2
+  exit 1
+}
+
+APP_DEST="/Applications/Mark.app"
+
+steps=("Controllo Node.js" "Installazione dipendenze" "Build app" "Copia in Applicazioni" "Configurazione comando mark")
 total=${#steps[@]}
 
 clear
@@ -25,38 +34,63 @@ for i in "${!steps[@]}"; do
   step=${steps[$i]}
   echo "$step..."
   progress_bar $((i+1)) $total
-  sleep 1 # Simula tempo di esecuzione
+  echo ""
   case $step in
-    "Aggiornamento Homebrew")
-      brew update > /dev/null 2>&1
-      ;;
-    "Installazione Node.js")
-      if ! command -v node &> /dev/null; then
-        brew install node > /dev/null 2>&1
+    "Controllo Node.js")
+      if ! command -v npm &> /dev/null; then
+        command -v brew &> /dev/null || fail "Node.js non trovato. Installalo da https://nodejs.org e riprova."
+        brew install node || fail "installazione di Node.js non riuscita."
       fi
       ;;
     "Installazione dipendenze")
-      npm install > /dev/null 2>&1
+      # "ci" usa le versioni esatte di package-lock.json, senza modificarlo
+      npm ci || fail "installazione delle dipendenze non riuscita."
       ;;
     "Build app")
-      npm run build > /dev/null 2>&1
+      # Toglie le build precedenti, per non installare per sbaglio una versione vecchia
+      rm -rf dist/mac dist/mac-arm64
+      # "dir" crea solo l'app, senza il DMG. Firma ad-hoc come nella release:
+      # non dipende dai certificati presenti nel portachiavi
+      npx electron-builder --mac dir -c.mac.identity=- -c.mac.hardenedRuntime=false || fail "build non riuscita."
       ;;
-    "Creazione DMG")
-      electron-builder --mac > /dev/null 2>&1
+    "Copia in Applicazioni")
+      # La cartella cambia con il processore: mac-arm64 su Apple Silicon, mac su Intel
+      app_source=$(find dist/mac-arm64 dist/mac -maxdepth 1 -iname "mark.app" 2>/dev/null | head -n 1)
+      [ -n "$app_source" ] || fail "Mark.app non trovata in dist."
+
+      # Chiude Mark e aspetta, così si possono salvare le modifiche in sospeso
+      if pgrep -f "$APP_DEST/Contents/MacOS/" > /dev/null; then
+        osascript -e 'quit app "Mark"' > /dev/null 2>&1
+        for ((n=0; n<30; n++)); do
+          pgrep -f "$APP_DEST/Contents/MacOS/" > /dev/null || break
+          sleep 1
+        done
+        pgrep -f "$APP_DEST/Contents/MacOS/" > /dev/null && fail "Mark è ancora aperto. Chiudilo e rilancia lo script."
+      fi
+
+      # Copia accanto alla versione attuale e la sostituisce solo se la copia riesce
+      app_temp="$APP_DEST.new"
+      rm -rf "$app_temp"
+      if ! ditto "$app_source" "$app_temp"; then
+        rm -rf "$app_temp"
+        fail "copia in Applicazioni non riuscita."
+      fi
+      rm -rf "$APP_DEST" && mv "$app_temp" "$APP_DEST" || fail "impossibile sostituire $APP_DEST."
       ;;
-    "Installazione completata")
-      echo "Mark è stato installato correttamente!"
-      echo "Configurazione comando 'mark' globale per il terminale..."
-      sudo tee /usr/local/bin/mark > /dev/null << 'EOF'
+    "Configurazione comando mark")
+      echo "Serve la password di amministratore per creare il comando 'mark'."
+      if sudo mkdir -p /usr/local/bin && sudo tee /usr/local/bin/mark > /dev/null << 'EOF'
 #!/bin/bash
 open -a "/Applications/Mark.app" "$@"
 EOF
-      sudo chmod +x /usr/local/bin/mark
+      then
+        sudo chmod +x /usr/local/bin/mark
+      else
+        echo "Avviso: comando 'mark' non creato. L'app è comunque installata."
+      fi
       ;;
   esac
-  sleep 0.5
   echo ""
 done
 
-echo "Trovi Mark nella cartella Applicazioni o puoi avviarlo direttamente."
-
+echo "Mark è stato installato in $APP_DEST."

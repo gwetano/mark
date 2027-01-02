@@ -4,8 +4,6 @@
 cd "$(dirname "$0")/.." || exit 1
 
 # Imposta variabili per i percorsi
-DIST_DIR="$PWD/dist/linux-unpacked"
-APPIMAGE_PATH="$DIST_DIR/mark"
 INSTALL_DIR="/opt/mark"
 # Il nome deve coincidere con "desktopName" in package.json, altrimenti la barra non trova l'icona
 DESKTOP_FILE="$HOME/.local/share/applications/mark.desktop"
@@ -45,40 +43,48 @@ for i in "${!steps[@]}"; do
   progress_bar $((i+1)) $total
   case $step in
     "Installazione dipendenze")
-      if ! npm install; then
-        echo "Errore durante l'installazione delle dipendenze (npm install)!"
+      # "ci" usa le versioni esatte di package-lock.json, senza modificarlo
+      if ! npm ci; then
+        echo "Errore durante l'installazione delle dipendenze (npm ci)!"
         exit 1
       fi
       ;;
     "Build progetto")
-      # Pulisce la vecchia cartella dist che potrebbe essere appartenuta a root
-      sudo rm -rf "$PWD/dist"
-      # Se la build completa fallisce, prova la build unpacked
-      if ! npm run build; then
-        echo "Build standard fallita, riprovo con electron-builder --dir..."
-        sudo rm -rf "$PWD/dist"
-        if ! npx electron-builder --dir; then
-          echo "Errore critico durante la build del progetto!"
-          exit 1
-        fi
+      # La cartella dist potrebbe appartenere a root per via di vecchie installazioni
+      if [ -d dist ]; then
+        sudo chown -R "$(id -u):$(id -g)" dist
+      fi
+      # Toglie le build precedenti, per non installare per sbaglio una versione vecchia
+      rm -rf dist/linux*-unpacked
+      # "dir" crea solo l'app, senza l'AppImage
+      if ! npx electron-builder --linux dir; then
+        echo "Errore critico durante la build del progetto!"
+        exit 1
       fi
       ;;
     "Copia file")
-      if [ ! -d "$DIST_DIR" ]; then
-        echo "Errore: cartella $DIST_DIR non trovata dopo la build!"
+      # La cartella cambia con il processore: linux-unpacked su x64, linux-arm64-unpacked su ARM
+      DIST_DIR=$(find dist -maxdepth 1 -type d -name "linux*-unpacked" 2>/dev/null | head -n 1)
+      if [ -z "$DIST_DIR" ] || [ ! -f "$DIST_DIR/mark" ]; then
+        echo "Errore: applicazione non trovata in dist dopo la build!"
         exit 1
       fi
-      sudo mkdir -p "$INSTALL_DIR"
-      sudo rm -rf "$INSTALL_DIR"/*
-      sudo cp -r "$DIST_DIR"/* "$INSTALL_DIR/"
-      sudo chown root:root "$INSTALL_DIR/chrome-sandbox"
-      sudo chmod 4755 "$INSTALL_DIR/chrome-sandbox"
-      # Se il binario generato si chiama Mark (maiuscolo), crea symlink a mark (minuscolo)
-      if [ -f "$INSTALL_DIR/Mark" ] && [ ! -f "$INSTALL_DIR/mark" ]; then
-        sudo ln -sf "$INSTALL_DIR/Mark" "$INSTALL_DIR/mark"
+      # Prepara la nuova versione a parte e sostituisce la vecchia solo se la copia riesce
+      NEW_DIR="$INSTALL_DIR.new"
+      sudo rm -rf "$NEW_DIR"
+      if ! { sudo mkdir -p "$NEW_DIR" &&
+             sudo cp -r "$DIST_DIR"/. "$NEW_DIR/" &&
+             sudo chown -R root:root "$NEW_DIR" &&
+             sudo chmod 4755 "$NEW_DIR/chrome-sandbox" &&
+             sudo chmod +x "$NEW_DIR/mark"; }; then
+        sudo rm -rf "$NEW_DIR"
+        echo "Errore durante la copia in $INSTALL_DIR!"
+        exit 1
       fi
-      sudo chmod +x "$INSTALL_DIR/mark" 2>/dev/null || true
-      [ -f "$INSTALL_DIR/Mark" ] && sudo chmod +x "$INSTALL_DIR/Mark" 2>/dev/null || true
+      if ! { sudo rm -rf "$INSTALL_DIR" && sudo mv "$NEW_DIR" "$INSTALL_DIR"; }; then
+        echo "Errore: impossibile sostituire $INSTALL_DIR!"
+        exit 1
+      fi
       ;;
     "Compilazione mark.c")
       if gcc -O2 -o mark scripts/mark.c; then
