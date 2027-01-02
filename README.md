@@ -18,7 +18,7 @@ No account. No cloud. No bloat.
 [**Website**](https://gwetano.vercel.app/mark/) · [**Releases**](https://github.com/gwetano/mark/releases)
 <br/>
 
-<img src="docs/preview.gif" alt="Mark preview" width="800" />
+<img src="docs/preview.gif" alt="Writing a note in visual mode, then switching between light and dark theme" width="800" />
 
 [![XERJ Corpus Hub contributor](https://hub.xerj.org/contributors/gwetano/badge.svg)](https://hub.xerj.org/contributors/gwetano)
 
@@ -29,6 +29,14 @@ No account. No cloud. No bloat.
 ## Why Mark
 
 Most editors are too heavy and want your data in their cloud. Mark opens folders, edits `.md` files and saves them. That's it.
+
+## See how your notes connect
+
+Open a folder and Mark draws a map of it, using your `[[links]]` and the words your headings have in common. Hover a note to see what it is linked to, or search inside the text of every note.
+
+<div align="center">
+<img src="docs/concept-map.gif" alt="Concept map: nodes settle into place, connections light up on hover, search highlights matching notes" width="800" />
+</div>
 
 ## Features
 
