@@ -20,12 +20,21 @@
     },
     "dependencies": {
         "@electron/remote": "^2.1.2",
+        "@xmldom/xmldom": "^0.8.15",
         "dompurify": "^3.5.2",
         "electron-updater": "^6.8.9",
-        "markitdown-js": "^0.0.14",
+        "jszip": "^3.10.2",
+        "mammoth": "^1.13.1",
         "pdf-lib": "^1.17.1",
+        "turndown": "^7.2.5",
         "y-webrtc": "^10.3.0",
         "yjs": "^13.6.33"
+    },
+    "overrides": {
+        "semver@7": "^7.8.6",
+        "tar@7": "^8.2.5",
+        "minimatch@9": "^11.0.33",
+        "minimatch@10": "^11.0.33"
     },
     "build": {
         "appId": "com.Giovanni.Mark",

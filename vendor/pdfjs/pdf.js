@@ -7415,7 +7415,8 @@ var useRequireEnsure = false;
   if (typeof window === 'undefined') {
     isWorkerDisabled = true;
     if (typeof require.ensure === 'undefined') {
-      require.ensure = require('node-ensure');
+      // Mark: sostituisce la dipendenza node-ensure, usata solo nel processo principale
+      require.ensure = function (_modules, callback) { callback(require); };
     }
     useRequireEnsure = true;
   } else if (typeof require !== 'undefined' && typeof require.ensure === 'function') {

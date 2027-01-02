@@ -8034,7 +8034,7 @@ window.addEventListener("DOMContentLoaded", () => {
         }
       }
 
-      const loadingTask = pdfjs.getDocument({ data: new Uint8Array(pdfBuffer) });
+      const loadingTask = pdfjs.getDocument({ data: new Uint8Array(pdfBuffer), isEvalSupported: false });
       const pdfDoc = await loadingTask.promise;
       if (currentReq !== previewRequestId) return;
 
@@ -10994,7 +10994,8 @@ window.addEventListener("DOMContentLoaded", () => {
     if (!pdfDoc) {
       try {
         const data = new Uint8Array(tab.pdfBuffer);
-        const loadingTask = pdfjsLib.getDocument({ data });
+        // isEvalSupported: false evita che un PDF malevolo possa eseguire codice (CVE-2024-4367)
+        const loadingTask = pdfjsLib.getDocument({ data, isEvalSupported: false });
         pdfDoc = await loadingTask.promise;
         tab.cachedPdfDoc = pdfDoc;
       } catch (err) {
