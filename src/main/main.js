@@ -781,47 +781,37 @@ app.whenReady().then(() => {
     }
   });
 
-  autoUpdater.autoDownload = false;
+  // Su macOS l'app non ha una firma Apple e non può sostituirsi da sola: si apre la pagina di download
+  const canSelfUpdate = process.platform !== 'darwin';
+  // none: niente da mostrare, ready: scaricato e pronto al riavvio, manual: da scaricare a mano
+  let updateState = 'none';
+  const setUpdateState = (state) => {
+    updateState = state;
+    if (win && !win.isDestroyed()) win.webContents.send('update-state', state);
+  };
+  ipcMain.handle('get-update-state', () => updateState);
+
+  autoUpdater.autoDownload = canSelfUpdate;
   autoUpdater.autoInstallOnAppQuit = false;
 
-  autoUpdater.on('update-available', (info) => {
-    if (win && !win.isDestroyed()) {
-      win.webContents.send('update-available', info);
-    }
+  let updateFound = false;
+  autoUpdater.on('update-available', () => {
+    updateFound = true;
+    if (!canSelfUpdate) setUpdateState('manual');
   });
-
-  autoUpdater.on('download-progress', (progressObj) => {
-    if (win && !win.isDestroyed()) {
-      win.webContents.send('update-download-progress', Math.round(progressObj.percent));
-    }
-  });
-
-  autoUpdater.on('update-downloaded', (info) => {
-    if (win && !win.isDestroyed()) {
-      win.webContents.send('update-downloaded', info);
-    }
-  });
-
+  autoUpdater.on('update-downloaded', () => setUpdateState('ready'));
   autoUpdater.on('error', (err) => {
     console.warn('[AutoUpdater] Error:', err);
-    if (win && !win.isDestroyed()) {
-      win.webContents.send('update-error', err ? (err.message || String(err)) : 'Unknown error');
+    // Senza rete non si mostra nulla. Se invece la nuova versione c'è, resta il download manuale
+    if (updateFound) setUpdateState('manual');
+  });
+
+  ipcMain.on('install-update', () => {
+    if (updateState === 'ready') {
+      setImmediate(() => autoUpdater.quitAndInstall(false, true));
+    } else if (updateState === 'manual') {
+      shell.openExternal('https://github.com/gwetano/mark/releases/latest');
     }
-  });
-
-  ipcMain.on('start-download-update', () => {
-    autoUpdater.downloadUpdate().catch((err) => {
-      console.warn('[AutoUpdater] downloadUpdate error:', err);
-      if (win && !win.isDestroyed()) {
-        win.webContents.send('update-error', err ? (err.message || String(err)) : 'Unknown error');
-      }
-    });
-  });
-
-  ipcMain.on('quit-and-install-update', () => {
-    setImmediate(() => {
-      autoUpdater.quitAndInstall(false, true);
-    });
   });
 
   if (app.isPackaged) {

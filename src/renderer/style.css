@@ -6782,6 +6782,49 @@ body.reading-mode-active .pdf-top-toolbar {
   visibility: visible;
 }
 
+/* ====== NAVBAR UPDATE BUTTON ====== */
+#btn-update {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  margin-right: 8px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 6px;
+  background: #0066d6;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+#btn-update:hover {
+  background: #0057b8;
+}
+#btn-update:focus-visible {
+  outline: 2px solid #0066d6;
+  outline-offset: 2px;
+}
+#btn-update.hidden,
+#btn-update.manual .btn-update-restart,
+#btn-update:not(.manual) .btn-update-download {
+  display: none;
+}
+
+/* Sotto questa larghezza il testo toccherebbe gli strumenti al centro: resta solo l'icona */
+@media (max-width: 900px) {
+  #btn-update {
+    width: 26px;
+    padding: 0;
+    justify-content: center;
+  }
+  .btn-update-label {
+    display: none;
+  }
+}
+
 /* ====== NAVBAR CONCEPT MAP BUTTON ====== */
 #btn-concept-map {
   background: transparent !important;

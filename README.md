@@ -62,7 +62,7 @@ Open a folder and Mark draws a map of it, using your `[[links]]` and the words y
 - **Real-time collaboration (Beta)**: peer-to-peer live editing over WebRTC, no account required
 - **Light and dark theme**, English and Italian interface
 - **Local files only**: no account, no tracking, your notes stay on disk. Editing, preview, math, export and the concept map work offline. Mermaid, code highlighting, collaboration and update checks need a connection; hover the Online/Offline label in the footer to see what is available
-- **Automatic updates** from GitHub releases
+- **Updates**: when a new version is out, a button appears in the top bar. Windows and Linux (AppImage) restart into it, macOS opens the download page
 
 ## Quick start
 

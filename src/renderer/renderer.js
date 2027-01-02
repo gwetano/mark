@@ -127,85 +127,25 @@ let scrollTimeoutPreview = null;
 let currentTabSize = 4;
 
 // ====== AUTO-UPDATE =========================================================
-let updateProgressNotification = null;
+// Pulsante nella barra in alto: compare solo quando c'è una versione più recente
+let updateState = 'none';
 
-function showOrUpdateDownloadNotification(message) {
-  if (updateProgressNotification && document.body.contains(updateProgressNotification)) {
-    const textEl = updateProgressNotification.querySelector('.cloud-notification-text');
-    if (textEl) {
-      textEl.textContent = message;
-      return;
-    }
-  }
-  const container = getOrCreateNotificationContainer();
-  const notification = document.createElement('div');
-  notification.className = 'cloud-notification info';
-  const iconSvg = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>`;
-  notification.innerHTML = `
-    <div class="cloud-notification-icon">${iconSvg}</div>
-    <div class="cloud-notification-text">${escapeHtml(message)}</div>
-  `;
-  container.appendChild(notification);
-  updateProgressNotification = notification;
+function renderUpdateButton(state) {
+  updateState = state;
+  const button = document.getElementById('btn-update');
+  if (!button) return;
+  button.classList.toggle('hidden', state === 'none');
+  button.classList.toggle('manual', state === 'manual');
+  const key = state === 'manual' ? 'update_download' : 'update_restart';
+  const label = button.querySelector('.btn-update-label');
+  label.setAttribute('data-i18n', key);
+  label.textContent = i18n.t(key);
+  button.setAttribute('data-i18n-title', key);
+  button.title = i18n.t(key);
 }
 
-ipcRenderer.on('update-available', (event, info) => {
-  const versionStr = info?.version ? ` (v${info.version})` : '';
-  const choice = dialog.showMessageBoxSync({
-    type: 'question',
-    title: i18n.t('dialog_update_available_title'),
-    message: i18n.t('dialog_update_available_message', { version: versionStr }),
-    detail: i18n.t('dialog_update_available_detail'),
-    buttons: [
-      i18n.t('dialog_update_download_restart'),
-      i18n.t('dialog_update_discard')
-    ],
-    defaultId: 0,
-    cancelId: 1
-  });
-
-  if (choice === 0) {
-    showOrUpdateDownloadNotification(i18n.t('notif_update_downloading'));
-    ipcRenderer.send('start-download-update');
-  }
-});
-
-ipcRenderer.on('update-download-progress', (event, percent) => {
-  showOrUpdateDownloadNotification(i18n.t('notif_update_progress', { percent }));
-});
-
-ipcRenderer.on('update-downloaded', () => {
-  if (updateProgressNotification) {
-    try { updateProgressNotification.remove(); } catch (_) {}
-    updateProgressNotification = null;
-  }
-  showNotification(i18n.t('notif_update_downloaded_restarting'), 'success');
-  setTimeout(() => {
-    ipcRenderer.send('quit-and-install-update');
-  }, 1000);
-});
-
-ipcRenderer.on('update-error', (event, errorMsg) => {
-  if (updateProgressNotification) {
-    try { updateProgressNotification.remove(); } catch (_) {}
-    updateProgressNotification = null;
-  }
-  const choice = dialog.showMessageBoxSync({
-    type: 'warning',
-    title: i18n.t('dialog_update_error_title'),
-    message: i18n.t('dialog_update_error_message', { msg: errorMsg }),
-    buttons: [
-      i18n.t('dialog_update_open_github'),
-      i18n.t('dialog_cancel')
-    ],
-    defaultId: 0,
-    cancelId: 1
-  });
-
-  if (choice === 0) {
-    shell.openExternal('https://github.com/gwetano/mark/releases/latest');
-  }
-});
+ipcRenderer.on('update-state', (_event, state) => renderUpdateButton(state));
+ipcRenderer.invoke('get-update-state').then(renderUpdateButton).catch(() => {});
 
 // ====== PLATFORM DETECTION & WINDOW CONTROLS ================================
 const platform = ipcRenderer.sendSync('get-platform');
@@ -8743,7 +8683,8 @@ window.addEventListener("DOMContentLoaded", () => {
     }
   });
 
-  window.addEventListener('beforeunload', (e) => {
+  // Chiede cosa fare dei file non salvati. Restituisce false se l'utente annulla
+  function confirmUnsavedTabs() {
     if (typeof saveStateForActiveTab === 'function') {
       saveStateForActiveTab();
     }
@@ -8774,20 +8715,35 @@ window.addEventListener("DOMContentLoaded", () => {
         if (choice === 0) {
           const saved = saveSpecificTab(t);
           if (!saved) {
-            e.preventDefault();
-            e.returnValue = false;
             return false;
           }
         } else if (choice === 2) {
-          e.preventDefault();
-          e.returnValue = false;
           return false;
         }
       }
     }
+    return true;
+  }
+
+  let unsavedTabsConfirmed = false;
+  window.addEventListener('beforeunload', (e) => {
+    if (!unsavedTabsConfirmed && !confirmUnsavedTabs()) {
+      e.preventDefault();
+      e.returnValue = false;
+      return false;
+    }
     if (getCollabState().isActive) {
       leaveCollaboration();
     }
+  });
+
+  document.getElementById('btn-update')?.addEventListener('click', () => {
+    // I file vanno controllati prima: l'installazione parte subito e non si può più annullare
+    if (updateState === 'ready') {
+      if (!confirmUnsavedTabs()) return;
+      unsavedTabsConfirmed = true;
+    }
+    ipcRenderer.send('install-update');
   });
 
 
